@@ -44,9 +44,9 @@ Este guia documenta passo a passo como colocar o ecossistema **PromoRadar 100x**
 - Preencha `LOMADEE_CHANNEL` e/ou `AWIN_PUBLISHER_ID` + `AWIN_MERCHANT_MAP`.
 - Qualquer feed JSON, CSV ou RSS configurado em `CURATED_FEEDS` terá seus links convertidos automaticamente para links de afiliado Lomadee (`lmdee.link`) ou Awin (`awin1.com/cread.php`).
 
-### E. Mercado Livre, Shein e Temu (Adaptador Híbrido Sancionado)
+### E. Mercado Livre, Shein e Temu (Adaptador Híbrido Sancionado + Encaminhamento Inteligente)
 - Essas plataformas **não liberam API pública de afiliados** para buscar catálogo e converter links em massa, e o Mercado Livre aplica bloqueios `403 PolicyAgent` contra scraping.
-- Para não arriscar banimento da sua conta (e retenção de saldo), use o comando `/add` no privado ou tópico admin do bot:
+- Para não arriscar banimento da sua conta (e retenção de saldo), basta **encaminhar qualquer mensagem/texto de oferta com link no privado do seu bot** (ou usar `/add`). O Gemini + parser determinístico extraem título, preço De/Por e cupom automaticamente:
   ```text
   /add https://www.mercadolivre.com.br/produto | Air Fryer Philco 5,5L | 219.00 | 449.00 | CASA20 | https://mercadolivre.com/sec/SEU_LINK
   ```
@@ -54,19 +54,23 @@ Este guia documenta passo a passo como colocar o ecossistema **PromoRadar 100x**
 
 ---
 
-## 3. Hospedagem a R$ 0/mês (Duas Opções Reais)
+## 3. Hospedagem a R$ 0/mês (Rota Principal Recomendada)
 
-### Rota 1 — Serverless Sem Cartão de Crédito (GitHub Actions + Turso)
-1. Crie um **repositório privado** no GitHub (2.000 minutos/mês grátis).
-2. Crie um banco gratuito no **Turso** (5 GB grátis em libSQL) e copie `TURSO_DATABASE_URL` e `TURSO_AUTH_TOKEN`.
-3. Adicione suas chaves nos *Repository Secrets* do GitHub.
-4. O workflow `.github/workflows/promoradar-batch.yml` já vem agendado em minutos quebrados (`17 11,14,17,20,23 * * *`) para escapar de congestionamentos de fila e roda sem `pip install` porque o código usa 100% stdlib Python.
-   > *Nota:* esta rota cobre varredura + fila + envio de ofertas e alertas automáticos. Para comandos interativos em tempo real (`/buscar`, botões de voto e `/alerta`), use a Rota 2 abaixo.
+### Rota Principal — VPS Oracle 24/7 + Neon PostgreSQL + Gemini (Google AI Pro)
+Se você já tem VPS Oracle, banco no Neon e assinatura Google AI Pro, esta é a arquitetura mais rápida, sem atraso de cron e com bot interativo em tempo real:
+1. No Neon, copie a `DATABASE_URL` (`postgresql://...`) para o `.env`.
+2. No Google AI Studio (com sua conta Google AI Pro / créditos mensais ou free tier), gere `GEMINI_API_KEY` para o `.env`.
+3. Na sua VPS Oracle, rode o instalador 1-comando:
+   ```bash
+   sudo bash deploy/install_oracle_vps.sh
+   ```
+   Ou suba via Docker (`cd deploy && docker compose up -d`).
+4. Roda bot interativo 24/7 (`/buscar`, `/alerta`, votação `🔥/❄️/⚠️`, `/add` ou encaminhamento no privado) + fila de pico BRT sem depender de atrasos do GitHub Actions.
 
-### Rota 2 — Daemon 24/7 Grátis (Oracle Cloud Always Free)
-1. Provisione uma VM na **Oracle Cloud Always Free** (até 2 OCPUs Ampere A1 / 12 GB RAM ou AMD Micro 1 GB RAM).
-2. Suba com Docker (`cd deploy && docker compose up -d`) ou `systemd` (`deploy/promoradar.service`).
-3. Roda bot interativo em tempo real + SQLite local + coleta periódica em um único processo leve (< 40 MB RAM).
+### Rota Alternativa Serverless — GitHub Actions + Neon (ou Turso)
+1. Use o repositório privado no GitHub (`Anthorinco/promoradar-100x`).
+2. Rode `python3 -m promoradar sync-secrets` para enviar `DATABASE_URL` e tokens ao GitHub Actions.
+3. Os workflows `.github/workflows/promoradar-batch.yml` e `daily-digest.yml` já funcionam nativamente com `DATABASE_URL` do Neon. *(Obs.: no modo serverless não há long-polling 24/7 para `/buscar` e botões de voto ao vivo).*
 
 ### Rastreamento de Cliques Grátis (Cloudflare Workers)
 - Publique `worker/click_tracker.js` com `npx wrangler deploy` (100.000 cliques/dia grátis).

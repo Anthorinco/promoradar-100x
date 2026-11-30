@@ -13,6 +13,7 @@ from promoradar.adapters.amazon import append_amazon_tag
 from promoradar.adapters.base import detect_marketplace, extract_domain
 from promoradar.adapters.http_client import HttpClient, HttpStatusError
 from promoradar.config import AppConfig
+from promoradar.engine.copywriter import AICopywriter
 from promoradar.models import Deal, Marketplace
 
 
@@ -91,11 +92,13 @@ class HybridIntakeService:
         http: HttpClient | None = None,
         shopee_adapter: Any = None,
         aliexpress_adapter: Any = None,
+        copywriter: AICopywriter | None = None,
     ) -> None:
         self.config = config
         self.http = http or HttpClient(timeout=8.0, max_retries=0)
         self.shopee_adapter = shopee_adapter
         self.aliexpress_adapter = aliexpress_adapter
+        self.copywriter = copywriter or AICopywriter(config)
         self.network_adapter = CuratedFeedAdapter(config, http=self.http)
 
     def try_fetch_public_metadata(self, url: str) -> dict[str, Any] | None:
@@ -146,21 +149,35 @@ class HybridIntakeService:
 
     def parse_admin_command(self, text: str) -> Deal:
         """
-        Parse pipe-separated admin /add command:
-        URL | Título | Preço | [Original] | [Cupom] | [Link Afiliado]
+        Parse pipe-separated '/add URL | Título | Preço | [Original] | [Cupom] | [Link Afiliado]'
+        or free-form forwarded text containing URL and price.
         """
-        parts = [p.strip() for p in text.split("|")]
-        if not parts or not parts[0].startswith(("http://", "https://")):
-            raise ValueError(
-                "Formato esperado: /add URL | Título | Preço | [Preço Original] | [Cupom] | [Link Afiliado]"
-            )
-
-        url = parts[0]
-        title = parts[1] if len(parts) > 1 and parts[1] else ""
-        price = _parse_brl_number(parts[2]) if len(parts) > 2 and parts[2] else None
-        orig = _parse_brl_number(parts[3]) if len(parts) > 3 and parts[3] else None
-        coupon = parts[4].upper() if len(parts) > 4 and parts[4] else None
-        explicit_aff = parts[5] if len(parts) > 5 and parts[5].startswith("http") else None
+        if "|" not in text:
+            extracted = self.copywriter.extract_deal_from_text(text)
+            if not extracted or not extracted.get("url"):
+                raise ValueError(
+                    "Envie uma URL válida ou use: /add URL | Título | Preço | [Original] | [Cupom] | [Link Afiliado]"
+                )
+            url = str(extracted["url"])
+            title = str(extracted.get("title") or "").strip()
+            price_raw = extracted.get("price_brl")
+            price = float(price_raw) if price_raw is not None else None
+            orig_raw = extracted.get("original_price_brl")
+            orig = float(orig_raw) if orig_raw is not None else None
+            coupon = str(extracted["coupon_code"]).upper() if extracted.get("coupon_code") else None
+            explicit_aff = str(extracted["affiliate_url"]) if extracted.get("affiliate_url") else None
+        else:
+            parts = [p.strip() for p in text.split("|")]
+            if not parts or not parts[0].startswith(("http://", "https://")):
+                raise ValueError(
+                    "Formato esperado: /add URL | Título | Preço | [Preço Original] | [Cupom] | [Link Afiliado]"
+                )
+            url = parts[0]
+            title = parts[1] if len(parts) > 1 and parts[1] else ""
+            price = _parse_brl_number(parts[2]) if len(parts) > 2 and parts[2] else None
+            orig = _parse_brl_number(parts[3]) if len(parts) > 3 and parts[3] else None
+            coupon = parts[4].upper() if len(parts) > 4 and parts[4] else None
+            explicit_aff = parts[5] if len(parts) > 5 and parts[5].startswith("http") else None
 
         meta = None
         if not title or price is None:

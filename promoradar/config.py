@@ -106,7 +106,8 @@ class AppConfig:
     telegram_admin_ids: list[int] = field(default_factory=list)
     dry_run: bool = False
 
-    # Database (SQLite local or Turso HTTP v2)
+    # Database (Neon PostgreSQL HTTP, Turso HTTP v2, or local SQLite)
+    database_url: str = ""
     db_path: str = "data/promoradar.db"
     turso_url: str = ""
     turso_auth_token: str = ""
@@ -166,6 +167,7 @@ class AppConfig:
             telegram_channel_chat_id=os.getenv("TELEGRAM_CHANNEL_CHAT_ID", "").strip(),
             telegram_admin_ids=_parse_int_list(os.getenv("TELEGRAM_ADMIN_IDS")),
             dry_run=_parse_bool(os.getenv("PROMORADAR_DRY_RUN"), default=False),
+            database_url=(os.getenv("DATABASE_URL") or os.getenv("NEON_DATABASE_URL") or "").strip(),
             db_path=os.getenv("PROMORADAR_DB_PATH", "data/promoradar.db").strip(),
             turso_url=os.getenv("TURSO_DATABASE_URL", "").strip(),
             turso_auth_token=os.getenv("TURSO_AUTH_TOKEN", "").strip(),

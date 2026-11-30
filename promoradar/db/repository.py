@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from promoradar.db.backend import DatabaseBackend
-from promoradar.db.schema import SCHEMA_STATEMENTS
+from promoradar.db.schema import get_schema_statements
 from promoradar.models import Deal, PriceStats, QueuedPost, TopicKey, UserAlert
 
 
@@ -30,7 +30,7 @@ class PromoRepository:
 
     def init_schema(self) -> None:
         """Create all tables and indexes if they do not exist."""
-        self.backend.executescript(SCHEMA_STATEMENTS)
+        self.backend.executescript(get_schema_statements(self.backend.dialect))
 
     def upsert_product_and_record_price(
         self,
@@ -57,8 +57,14 @@ class PromoRepository:
                 topic_key = excluded.topic_key,
                 seller_name = excluded.seller_name,
                 seller_rating = COALESCE(excluded.seller_rating, products.seller_rating),
-                sales_count = MAX(excluded.sales_count, products.sales_count),
-                commission_rate = MAX(excluded.commission_rate, products.commission_rate),
+                sales_count = CASE
+                    WHEN excluded.sales_count > products.sales_count THEN excluded.sales_count
+                    ELSE products.sales_count
+                END,
+                commission_rate = CASE
+                    WHEN excluded.commission_rate > products.commission_rate THEN excluded.commission_rate
+                    ELSE products.commission_rate
+                END,
                 last_price = excluded.last_price,
                 updated_at = excluded.updated_at
             """,
@@ -392,8 +398,9 @@ class PromoRepository:
         )
         self.backend.execute(
             """
-            INSERT OR IGNORE INTO alert_deliveries (alert_id, marketplace, external_id, sent_at)
+            INSERT INTO alert_deliveries (alert_id, marketplace, external_id, sent_at)
             VALUES (?, ?, ?, ?)
+            ON CONFLICT(alert_id, marketplace, external_id) DO NOTHING
             """,
             (alert_id, marketplace, external_id, now),
         )

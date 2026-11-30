@@ -22,6 +22,7 @@ SECRET_KEYS: tuple[str, ...] = (
     "TELEGRAM_GROUP_CHAT_ID",
     "TELEGRAM_CHANNEL_CHAT_ID",
     "TELEGRAM_ADMIN_IDS",
+    "DATABASE_URL",
     "TURSO_DATABASE_URL",
     "TURSO_AUTH_TOKEN",
     "SHOPEE_APP_ID",
@@ -310,7 +311,13 @@ def run_doctor(
             )
 
     # 3. Database
-    db_label = "Turso HTTP v2" if (config.turso_url and config.turso_auth_token) else f"SQLite ({config.db_path})"
+    if config.database_url:
+        db_label = "Neon PostgreSQL HTTP"
+    elif config.turso_url and config.turso_auth_token:
+        db_label = "Turso HTTP v2"
+    else:
+        db_label = f"SQLite ({config.db_path})"
+
     try:
         backend = create_backend(config)
         backend.fetchone("SELECT 1 AS ok")
@@ -329,7 +336,7 @@ def run_doctor(
                 "component": f"Banco de Dados ({db_label})",
                 "status": "ERROR",
                 "detail": str(exc),
-                "action": "Verifique TURSO_DATABASE_URL / TURSO_AUTH_TOKEN ou permissão de escrita em data/.",
+                "action": "Verifique DATABASE_URL (Neon), TURSO_DATABASE_URL ou permissão em data/.",
             }
         )
 
@@ -378,13 +385,21 @@ def run_doctor(
     )
 
     # 5. Optional AI & Click Tracker
-    ai_used = "Groq" if config.groq_api_key else ("Gemini" if config.gemini_api_key else "Determinístico PT-BR")
+    ai_used = (
+        "Gemini (AI Pro / AI Studio)"
+        if config.gemini_api_key
+        else ("Groq" if config.groq_api_key else "Determinístico PT-BR")
+    )
     checks.append(
         {
             "component": "IA Copywriter",
-            "status": "OK" if (config.groq_api_key or config.gemini_api_key) else "OPTIONAL",
+            "status": "OK" if (config.gemini_api_key or config.groq_api_key) else "OPTIONAL",
             "detail": f"Modo ativo: {ai_used}.",
-            "action": "OK" if (config.groq_api_key or config.gemini_api_key) else "Opcional: adicione GROQ_API_KEY ou GEMINI_API_KEY grátis.",
+            "action": (
+                "OK"
+                if (config.gemini_api_key or config.groq_api_key)
+                else "Opcional: adicione GEMINI_API_KEY (AI Studio / Google AI Pro) ou GROQ_API_KEY."
+            ),
         }
     )
     checks.append(
@@ -393,6 +408,14 @@ def run_doctor(
             "status": "OK" if config.click_tracker_base_url else "OPTIONAL",
             "detail": config.click_tracker_base_url or "Não configurado (usa links diretos das lojas).",
             "action": "OK" if config.click_tracker_base_url else "Opcional: faça deploy de worker/click_tracker.js.",
+        }
+    )
+    checks.append(
+        {
+            "component": "Modo de Execução Recomendado",
+            "status": "OK",
+            "detail": "VPS Oracle 24/7 (python3 -m promoradar bot) ou GitHub Actions batch.",
+            "action": "Na VPS Oracle use `bash deploy/install_oracle_vps.sh` para rodar 24/7.",
         }
     )
 

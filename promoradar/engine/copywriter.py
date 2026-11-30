@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -53,23 +54,51 @@ class AICopywriter:
         self.timeout = timeout
 
     def generate_copy(self, scored: ScoredDeal) -> tuple[str, str]:
-        """Return (clean_headline, persuasive_hook) via Groq, Gemini, or deterministic fallback."""
+        """Return (clean_headline, persuasive_hook) via Gemini (AI Pro), Groq, or fallback."""
         fallback_headline = clean_marketplace_title(scored.deal.title)
         fallback_hook = self._deterministic_hook(scored)
 
         prompt = self._build_prompt(scored, fallback_headline)
-
-        if self.config.groq_api_key:
-            result = self._try_groq(prompt)
-            if result:
-                return result
 
         if self.config.gemini_api_key:
             result = self._try_gemini(prompt)
             if result:
                 return result
 
+        if self.config.groq_api_key:
+            result = self._try_groq(prompt)
+            if result:
+                return result
+
         return fallback_headline, fallback_hook
+
+    def extract_deal_from_text(self, raw_text: str) -> dict[str, Any] | None:
+        """Extract deal fields from forwarded free-form text using Gemini + regex fallback."""
+        baseline = parse_freeform_deal_text(raw_text)
+        if not self.config.gemini_api_key:
+            return baseline
+
+        prompt = (
+            "Extraia os dados de uma promoção brasileira em JSON estrito com as chaves: "
+            '{"url":"...","title":"...","price_brl":0.0,"original_price_brl":null,"coupon_code":null,"affiliate_url":null}.\n'
+            f"Texto:\n{raw_text[:1500]}"
+        )
+        raw_resp = self._call_gemini_raw(prompt, max_tokens=220)
+        if raw_resp:
+            match = re.search(r"\{.*\}", raw_resp, flags=re.DOTALL)
+            if match:
+                try:
+                    parsed = json.loads(match.group(0))
+                    if isinstance(parsed, dict) and (parsed.get("url") or (baseline and baseline.get("url"))):
+                        merged = dict(baseline or {})
+                        for key in ("url", "title", "price_brl", "original_price_brl", "coupon_code", "affiliate_url"):
+                            val = parsed.get(key)
+                            if val not in (None, "", 0, 0.0):
+                                merged[key] = val
+                        return merged
+                except ValueError:
+                    pass
+        return baseline
 
     @staticmethod
     def _deterministic_hook(scored: ScoredDeal) -> str:
@@ -126,24 +155,27 @@ class AICopywriter:
         except (HTTPError, URLError, KeyError, IndexError, ValueError, TimeoutError):
             return None
 
-    def _try_gemini(self, prompt: str) -> tuple[str, str] | None:
+    def _call_gemini_raw(self, prompt: str, *, max_tokens: int = 160) -> str | None:
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{self.config.gemini_model}:generateContent?key={self.config.gemini_api_key}"
         )
         body = {
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 160},
+            "generationConfig": {"temperature": 0.2, "maxOutputTokens": max_tokens},
         }
         headers = {"Content-Type": "application/json"}
         try:
             req = Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
             with urlopen(req, timeout=self.timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-            text = data["candidates"][0]["content"]["parts"][0]["text"]
-            return self._parse_json_copy(text)
+            return str(data["candidates"][0]["content"]["parts"][0]["text"])
         except (HTTPError, URLError, KeyError, IndexError, ValueError, TimeoutError):
             return None
+
+    def _try_gemini(self, prompt: str) -> tuple[str, str] | None:
+        text = self._call_gemini_raw(prompt, max_tokens=160)
+        return self._parse_json_copy(text) if text else None
 
     @staticmethod
     def _parse_json_copy(raw_text: str) -> tuple[str, str] | None:
@@ -159,3 +191,76 @@ class AICopywriter:
         if not headline or not hook:
             return None
         return clean_marketplace_title(headline, max_len=86), hook[:120]
+
+
+def _parse_br_price(raw: str) -> float | None:
+    cleaned = re.sub(r"[^\d.,]", "", raw.strip())
+    if not cleaned:
+        return None
+    if "," in cleaned and "." in cleaned:
+        cleaned = cleaned.replace(".", "").replace(",", ".")
+    elif "," in cleaned:
+        cleaned = cleaned.replace(",", ".")
+    try:
+        val = float(cleaned)
+        return round(val, 2) if val > 0 else None
+    except ValueError:
+        return None
+
+
+def parse_freeform_deal_text(raw_text: str) -> dict[str, Any] | None:
+    """Deterministic parser for forwarded promo messages containing URL, prices, and coupon."""
+    urls = re.findall(r"https?://[^\s<>()]+", raw_text)
+    if not urls:
+        return None
+    url = urls[0].rstrip(".,;!")
+    aff_url = urls[1].rstrip(".,;!") if len(urls) > 1 else None
+
+    orig_price: float | None = None
+    orig_match = re.search(r"\bde\s*R\$\s*(\d[\d.,]*)", raw_text, flags=re.IGNORECASE)
+    if orig_match:
+        orig_price = _parse_br_price(orig_match.group(1))
+
+    price_brl: float | None = None
+    por_match = re.search(
+        r"\b(?:por|apenas|só|so|a partir de)\s*R\$\s*(\d[\d.,]*)",
+        raw_text,
+        flags=re.IGNORECASE,
+    )
+    if por_match:
+        price_brl = _parse_br_price(por_match.group(1))
+    else:
+        for m in re.finditer(r"R\$\s*(\d[\d.,]*)", raw_text, flags=re.IGNORECASE):
+            cand = _parse_br_price(m.group(1))
+            if cand is not None and cand != orig_price:
+                price_brl = cand
+                break
+
+    coupon: str | None = None
+    coup_match = re.search(
+        r"\b(?:cupom|código|codigo)\s*[:\-]?\s*([A-Z0-9_-]{3,24})",
+        raw_text,
+        flags=re.IGNORECASE,
+    )
+    if coup_match:
+        coupon = coup_match.group(1).upper()
+
+    # Build clean title from non-URL, non-price text
+    title_src = raw_text
+    for u in urls:
+        title_src = title_src.replace(u, " ")
+    title_src = re.sub(r"\bde\s*R\$\s*\d[\d.,]*", " ", title_src, flags=re.IGNORECASE)
+    title_src = re.sub(r"\b(?:por|apenas|só|so)\s*R\$\s*\d[\d.,]*", " ", title_src, flags=re.IGNORECASE)
+    title_src = re.sub(r"R\$\s*\d[\d.,]*", " ", title_src, flags=re.IGNORECASE)
+    title_src = re.sub(r"\b(?:cupom|código|codigo)\s*[:\-]?\s*[A-Z0-9_-]{3,24}", " ", title_src, flags=re.IGNORECASE)
+    first_line = next((ln.strip() for ln in title_src.splitlines() if len(ln.strip()) >= 4), "")
+    title = clean_marketplace_title(first_line or title_src)
+
+    return {
+        "url": url,
+        "title": title,
+        "price_brl": price_brl,
+        "original_price_brl": orig_price if (orig_price and price_brl and orig_price > price_brl) else None,
+        "coupon_code": coupon,
+        "affiliate_url": aff_url,
+    }

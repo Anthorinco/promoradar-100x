@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Any, Callable
 
@@ -64,7 +65,7 @@ class PromoBotRunner:
         self.tg = tg
         self.scorer = scorer or DealScorer(config)
         self.copywriter = copywriter or AICopywriter(config)
-        self.hybrid_intake = hybrid_intake or HybridIntakeService(config)
+        self.hybrid_intake = hybrid_intake or HybridIntakeService(config, copywriter=self.copywriter)
         self.run_pipeline_fn = run_pipeline_fn
 
     def is_admin(self, user_id: int | None) -> bool:
@@ -132,14 +133,18 @@ class PromoBotRunner:
             self._handle_message(update["message"])
 
     def _handle_message(self, msg: dict[str, Any]) -> None:
-        text = str(msg.get("text") or "").strip()
-        if not text.startswith("/"):
-            return
+        text = str(msg.get("text") or msg.get("caption") or "").strip()
         chat_id = msg["chat"]["id"]
+        chat_type = str(msg["chat"].get("type") or "")
         user = msg.get("from") or {}
         user_id = int(user.get("id") or 0)
         username = str(user.get("username") or user.get("first_name") or "")
         thread_id = msg.get("message_thread_id")
+
+        if not text.startswith("/"):
+            if chat_type == "private" and self.is_admin(user_id) and re.search(r"https?://\S+", text):
+                self._handle_admin_add(chat_id, thread_id, text)
+            return
 
         cmd_part, _, rest = text.partition(" ")
         cmd = cmd_part.split("@", 1)[0].lower()

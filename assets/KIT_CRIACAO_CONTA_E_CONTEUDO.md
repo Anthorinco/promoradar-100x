@@ -8,14 +8,14 @@ Tudo o que você precisa **só copiar, colar e criar** no dia em que for ativar 
 
 | Ordem | O que fazer | Tempo | Link / Onde | O que copiar para o `.env` |
 | :---: | :--- | :---: | :--- | :--- |
-| **1** | Criar Bot no Telegram | 2 min | `@BotFather` no Telegram | `TELEGRAM_BOT_TOKEN` |
-| **2** | Criar Supergrupo com Tópicos e adicionar o bot como Admin | 2 min | App do Telegram | *(Nada! O `discover-chat` detecta sozinho)* |
-| **3** | Criar banco grátis na nuvem (para rodar no GitHub Actions) | 2 min | [turso.tech](https://turso.tech) | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` |
-| **4** | Cadastrar-se na **Shopee Afiliados** e solicitar acesso à API | 5 min | [affiliate.shopee.com.br](https://affiliate.shopee.com.br) | `SHOPEE_APP_ID`, `SHOPEE_APP_SECRET` |
-| **5** | Cadastrar-se no **AliExpress Portals** e criar App | 5 min | [portals.aliexpress.com](https://portals.aliexpress.com) | `ALIEXPRESS_APP_KEY`, `ALIEXPRESS_APP_SECRET`, `ALIEXPRESS_TRACKING_ID` |
-| **6** | Cadastrar-se na **Lomadee / Awin** (Magalu, KaBuM!, etc.) | 5 min | [lomadee.com.br](https://www.lomadee.com.br) / [awin.com](https://www.awin.com) | `LOMADEE_CHANNEL` / `AWIN_PUBLISHER_ID` |
-| **7** | *(Opcional)* Cadastrar-se na **Amazon Associados** | 5 min | [associados.amazon.com.br](https://associados.amazon.com.br) | `AMAZON_PARTNER_TAG` *(Creators API libera após 10 vendas/30d)* |
-| **8** | *(Opcional)* Criar chave gratuita da IA **Groq** | 1 min | [console.groq.com](https://console.groq.com) | `GROQ_API_KEY` |
+| **1** | Criar Bot no Telegram *(feito!)* | 2 min | `@BotFather` no Telegram | `TELEGRAM_BOT_TOKEN` |
+| **2** | Supergrupo com Tópicos + Bot Admin *(feito!)* | 2 min | App do Telegram (mande `"oi"` lá) | *(Nada! O `discover-chat` detecta sozinho)* |
+| **3** | Copiar connection string do seu **Neon** *(você já tem!)* | 1 min | [console.neon.tech](https://console.neon.tech) | `DATABASE_URL` |
+| **4** | Gerar API Key do **Gemini** *(usando sua conta AI Pro / AI Studio)* | 1 min | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | `GEMINI_API_KEY` |
+| **5** | Subir 24/7 na sua **VPS Oracle** *(você já tem!)* | 2 min | `sudo bash deploy/install_oracle_vps.sh` | *(Roda `python3 -m promoradar bot` em systemd)* |
+| **6** | Cadastrar-se na **Shopee Afiliados** e solicitar acesso à API | 5 min | [affiliate.shopee.com.br](https://affiliate.shopee.com.br) | `SHOPEE_APP_ID`, `SHOPEE_APP_SECRET` |
+| **7** | Cadastrar-se no **AliExpress Portals** e criar App | 5 min | [portals.aliexpress.com](https://portals.aliexpress.com) | `ALIEXPRESS_APP_KEY`, `ALIEXPRESS_APP_SECRET`, `ALIEXPRESS_TRACKING_ID` |
+| **8** | *(Opcional)* Cadastrar-se na **Lomadee / Awin / Amazon** | 5 min | [lomadee.com.br](https://www.lomadee.com.br) / [associados.amazon.com.br](https://associados.amazon.com.br) | `LOMADEE_CHANNEL` / `AWIN_PUBLISHER_ID` / `AMAZON_PARTNER_TAG` |
 
 ---
 
