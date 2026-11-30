@@ -110,6 +110,8 @@ class TelegramClient:
                     attempts += 1
                     continue
                 raise RuntimeError(f"Telegram network error on {method}: {exc.reason}") from exc
+            except ValueError as exc:
+                raise TelegramAPIError(method, 400, f"Malformed Telegram token or request URL: {exc}") from exc
 
     def _simulate_call(self, method: str, payload: dict[str, Any]) -> Any:
         self.sent_log.append({"method": method, "payload": payload})
