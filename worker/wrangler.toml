@@ -1,0 +1,10 @@
+name = "promoradar-click-tracker"
+main = "click_tracker.js"
+compatibility_date = "2026-01-01"
+
+# Descomente apos criar o namespace com: npx wrangler kv namespace create CLICKS_KV
+# [[kv_namespaces]]
+# binding = "CLICKS_KV"
+# id = "YOUR_KV_NAMESPACE_ID"
+
+# Defina o token secreto de leitura de stats com: npx wrangler secret put STATS_TOKEN

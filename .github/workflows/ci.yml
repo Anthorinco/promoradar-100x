@@ -1,0 +1,39 @@
+name: PromoRadar 100x — CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Compile Python bytecode
+        run: python3 -m compileall -q promoradar tests
+
+      - name: Run unit & E2E test suite
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Run offline demo & verify HTML preview
+        run: |
+          python3 -m promoradar demo --output preview.html
+          test -s preview.html
+
+      - name: Syntax check Cloudflare Worker
+        run: node --check worker/click_tracker.js

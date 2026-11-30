@@ -1,0 +1,32 @@
+[
+  {
+    "external_id": "magalu_airfryer_example",
+    "title": "Fritadeira Elétrica Air Fryer Mondial 4L Preta 1500W",
+    "url": "https://www.magazineluiza.com.br/fritadeira-eletrica-air-fryer-mondial-4l/p/123456/",
+    "price_brl": 239.90,
+    "original_price_brl": 399.90,
+    "image_url": "https://a-static.mlcdn.com.br/800x560/exemplo.jpg",
+    "category": "air fryer cozinha casa",
+    "seller_name": "Magalu",
+    "seller_rating": 4.8,
+    "sales_count": 420,
+    "commission_rate": 0.07,
+    "coupon_code": "",
+    "free_shipping": true
+  },
+  {
+    "external_id": "kabum_mouse_example",
+    "title": "Mouse Gamer Logitech G203 Lightsync RGB 8000 DPI",
+    "url": "https://www.kabum.com.br/produto/112948/mouse-gamer-logitech-g203",
+    "price_brl": 119.90,
+    "original_price_brl": 189.90,
+    "image_url": "https://images.kabum.com.br/produtos/fotos/48/112948/exemplo.jpg",
+    "category": "mouse gamer tech",
+    "seller_name": "KaBuM!",
+    "seller_rating": 4.9,
+    "sales_count": 980,
+    "commission_rate": 0.06,
+    "coupon_code": "KABUM10",
+    "free_shipping": false
+  }
+]

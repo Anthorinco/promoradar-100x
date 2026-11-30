@@ -1,0 +1,15 @@
+[Unit]
+Description=PromoRadar 100x Telegram Bot Daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/promoradar
+EnvironmentFile=/opt/promoradar/.env
+ExecStart=/usr/bin/python3 -m promoradar bot
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

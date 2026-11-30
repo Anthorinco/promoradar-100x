@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.env
+data/
+*.db
+*.db-wal
+*.db-shm
+preview.html
+.DS_Store
