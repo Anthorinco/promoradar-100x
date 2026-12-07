@@ -292,8 +292,7 @@ class PromoPipeline:
             text = (
                 f"🔔 <b>Alerta Pessoal Disparado (#{alert.id}: {escape_html(alert.keyword)})</b>\n\n"
                 f"<b>{escape_html(deal.title)}</b>\n"
-                f"💰 <b>R$ {deal.effective_total_brl:.2f}</b> em {escape_html(deal.marketplace.display_name)} "
-                f"(Score {scored.score:.0f}/100)\n"
+                f"💰 <b>R$ {deal.effective_total_brl:.2f}</b> em {escape_html(deal.marketplace.display_name)}\n"
                 f'🛒 <a href="{tracked_url}">Abrir oferta agora</a>'
             )
             try:

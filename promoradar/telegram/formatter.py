@@ -84,7 +84,6 @@ def format_deal_html(
         meta_parts.append(f"📦 {deal.sales_count:,} vendas".replace(",", "."))
     if deal.free_shipping:
         meta_parts.append("🚚 Frete Grátis")
-    meta_parts.append(f"🎯 Score {scored.score:.0f}/100")
 
     tags = f"#{scored.topic.value} #{deal.marketplace.value} #promoradar"
 
@@ -99,11 +98,16 @@ def format_deal_html(
             "",
             *price_lines,
             "",
-            " | ".join(meta_parts),
-            f'🔗 <a href="{safe_url}">Acessar oferta verificada</a>',
-            "",
-            tags,
         ]
+        if meta_parts:
+            lines.append(" | ".join(meta_parts))
+        lines.extend(
+            [
+                f'🔗 <a href="{safe_url}">Acessar oferta verificada</a>',
+                "",
+                tags,
+            ]
+        )
         return "\n".join(lines)
 
     caption = render(headline, hook)

@@ -57,6 +57,7 @@ class TelegramAndBotTests(unittest.TestCase):
         caption = format_deal_html(scored, huge_headline, huge_hook, "https://shope.ee/link?a=1&b=2")
         self.assertLessEqual(len(caption), TELEGRAM_CAPTION_LIMIT)
         self.assertNotIn("<script>", caption)
+        self.assertNotIn("Score ", caption)
         self.assertIn("&lt;unsafe&gt;", caption)
         self.assertIn("<code>CUPOM&lt;10&gt;</code>", caption)
 
