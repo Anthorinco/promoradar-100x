@@ -11,7 +11,7 @@ from typing import Any
 from promoradar.adapters.base import BaseMarketplaceAdapter
 from promoradar.adapters.http_client import HttpClient
 from promoradar.config import AppConfig
-from promoradar.engine.tax_br import estimate_remessa_conforme
+from promoradar.engine.tax_br import UsdBrlRateProvider, estimate_remessa_conforme
 from promoradar.models import Deal, Marketplace
 
 ALIEXPRESS_GATEWAY_URL = "https://api-sg.aliexpress.com/sync"
@@ -71,9 +71,18 @@ class AliExpressAdapter(BaseMarketplaceAdapter):
 
     marketplace = Marketplace.ALIEXPRESS
 
-    def __init__(self, config: AppConfig, http: HttpClient | None = None) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        http: HttpClient | None = None,
+        rate_provider: UsdBrlRateProvider | None = None,
+    ) -> None:
         self.config = config
         self.http = http or HttpClient()
+        self.rate_provider = rate_provider or UsdBrlRateProvider(
+            fallback_rate=config.usd_brl_rate,
+            auto_fetch=config.usd_brl_auto and (http is None),
+        )
 
     def is_configured(self) -> bool:
         return bool(self.config.aliexpress_app_key and self.config.aliexpress_app_secret)
@@ -94,6 +103,7 @@ class AliExpressAdapter(BaseMarketplaceAdapter):
     def fetch_deals(self, keywords: list[str], limit_per_keyword: int = 10) -> list[Deal]:
         if not self.is_configured():
             return []
+        current_usd_rate = self.rate_provider.get_rate()
         deals_by_id: dict[str, Deal] = {}
         page_size = min(50, max(1, int(limit_per_keyword)))
         for kw in keywords:
@@ -125,12 +135,12 @@ class AliExpressAdapter(BaseMarketplaceAdapter):
                     continue
                 tax_est = estimate_remessa_conforme(
                     price_usd,
-                    usd_brl_rate=self.config.usd_brl_rate,
+                    usd_brl_rate=current_usd_rate,
                     icms_rate=self.config.br_icms_rate,
                 )
                 orig_usd = _parse_money(item.get("original_price"))
                 orig_brl = (
-                    round(orig_usd * self.config.usd_brl_rate, 2)
+                    round(orig_usd * current_usd_rate, 2)
                     if orig_usd > price_usd
                     else None
                 )

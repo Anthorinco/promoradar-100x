@@ -121,6 +121,7 @@ class AppConfig:
     aliexpress_app_key: str = ""
     aliexpress_app_secret: str = ""
     aliexpress_tracking_id: str = ""
+    usd_brl_auto: bool = True
     usd_brl_rate: float = 5.80
     br_icms_rate: float = 0.17
 
@@ -171,6 +172,7 @@ class AppConfig:
             aliexpress_app_key=os.getenv("ALIEXPRESS_APP_KEY", "").strip(),
             aliexpress_app_secret=os.getenv("ALIEXPRESS_APP_SECRET", "").strip(),
             aliexpress_tracking_id=os.getenv("ALIEXPRESS_TRACKING_ID", "").strip(),
+            usd_brl_auto=_parse_bool(os.getenv("USD_BRL_AUTO"), default=True),
             usd_brl_rate=_parse_float(os.getenv("USD_BRL_RATE"), 5.80),
             br_icms_rate=_parse_float(os.getenv("BR_ICMS_RATE"), 0.17),
             amazon_client_id=os.getenv("AMAZON_CLIENT_ID", "").strip(),

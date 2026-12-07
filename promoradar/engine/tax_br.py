@@ -1,8 +1,69 @@
-"""Brazilian Remessa Conforme import tax and ICMS estimator (2026 rules)."""
+"""Brazilian Remessa Conforme import tax, ICMS estimator, and auto USD-BRL exchange rate."""
 
 from __future__ import annotations
 
+import time
+from typing import Any, Callable
+
+from promoradar.adapters.http_client import HttpClient
 from promoradar.models import TaxEstimate
+
+AWESOMEAPI_USD_BRL_URL = "https://economia.awesomeapi.com.br/json/last/USD-BRL"
+ER_API_USD_URL = "https://open.er-api.com/v6/latest/USD"
+
+
+class UsdBrlRateProvider:
+    """Fetch and cache live USD->BRL exchange rate with offline fallback."""
+
+    def __init__(
+        self,
+        *,
+        fallback_rate: float = 5.80,
+        ttl_seconds: int = 21600,
+        auto_fetch: bool = True,
+        http: HttpClient | None = None,
+        time_fn: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.fallback_rate = float(fallback_rate)
+        self.ttl_seconds = int(ttl_seconds)
+        self.auto_fetch = auto_fetch
+        self.http = http or HttpClient(timeout=5.0, max_retries=0)
+        self.time_fn = time_fn
+        self._cached_rate: float | None = None
+        self._cached_at: float = 0.0
+
+    def get_rate(self) -> float:
+        """Return cached or live USD->BRL rate, falling back safely if offline."""
+        if not self.auto_fetch:
+            return self.fallback_rate
+        now = self.time_fn()
+        if self._cached_rate is not None and (now - self._cached_at) < self.ttl_seconds:
+            return self._cached_rate
+
+        fetched = self._fetch_awesomeapi() or self._fetch_er_api()
+        if fetched is not None and 1.0 < fetched < 25.0:
+            self._cached_rate = round(fetched, 4)
+            self._cached_at = now
+            return self._cached_rate
+        return self._cached_rate if self._cached_rate is not None else self.fallback_rate
+
+    def _fetch_awesomeapi(self) -> float | None:
+        try:
+            data: dict[str, Any] = self.http.get_json(AWESOMEAPI_USD_BRL_URL)
+            pair = data.get("USDBRL") or {}
+            raw = pair.get("ask") or pair.get("bid")
+            return float(raw) if raw is not None else None
+        except Exception:
+            return None
+
+    def _fetch_er_api(self) -> float | None:
+        try:
+            data: dict[str, Any] = self.http.get_json(ER_API_USD_URL)
+            rates = data.get("rates") or {}
+            raw = rates.get("BRL")
+            return float(raw) if raw is not None else None
+        except Exception:
+            return None
 
 
 def estimate_remessa_conforme(

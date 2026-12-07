@@ -8,7 +8,7 @@ from promoradar.config import AppConfig
 from promoradar.engine.categorizer import classify_topic
 from promoradar.engine.copywriter import clean_marketplace_title
 from promoradar.engine.scorer import DealScorer
-from promoradar.engine.tax_br import estimate_remessa_conforme
+from promoradar.engine.tax_br import UsdBrlRateProvider, estimate_remessa_conforme
 from promoradar.models import Deal, Marketplace, PriceStats, TopicKey
 
 
@@ -140,6 +140,40 @@ class TaxAndScoringTests(unittest.TestCase):
         self.assertNotIn("SUPER OFERTA", cleaned)
         self.assertNotIn("!!!", cleaned)
         self.assertEqual(cleaned.lower().count("fone"), 1)
+
+    def test_usd_brl_rate_provider_cache_fallback_and_offline(self) -> None:
+        clock = [100.0]
+
+        class _StubHttp:
+            def __init__(self, responses):
+                self.responses = list(responses)
+                self.calls = []
+
+            def get_json(self, url):
+                self.calls.append(url)
+                item = self.responses.pop(0)
+                if isinstance(item, Exception):
+                    raise item
+                return item
+
+        # 1. Primary AwesomeAPI + cache within 6h TTL
+        http1 = _StubHttp([{"USDBRL": {"ask": "5.6437", "bid": "5.6429"}}])
+        prov1 = UsdBrlRateProvider(fallback_rate=5.80, ttl_seconds=21600, http=http1, time_fn=lambda: clock[0])
+        self.assertAlmostEqual(prov1.get_rate(), 5.6437, places=4)
+        clock[0] += 3600.0  # +1h, still within 6h cache
+        self.assertAlmostEqual(prov1.get_rate(), 5.6437, places=4)
+        self.assertEqual(len(http1.calls), 1)
+
+        # 2. Primary fails -> falls back to open.er-api.com
+        http2 = _StubHttp([RuntimeError("timeout"), {"rates": {"BRL": 5.712}}])
+        prov2 = UsdBrlRateProvider(fallback_rate=5.80, http=http2, time_fn=lambda: clock[0])
+        self.assertAlmostEqual(prov2.get_rate(), 5.712, places=3)
+        self.assertEqual(len(http2.calls), 2)
+
+        # 3. Both fail -> falls back cleanly to fallback_rate
+        http3 = _StubHttp([RuntimeError("down1"), RuntimeError("down2")])
+        prov3 = UsdBrlRateProvider(fallback_rate=5.80, http=http3, time_fn=lambda: clock[0])
+        self.assertEqual(prov3.get_rate(), 5.80)
 
 
 if __name__ == "__main__":
