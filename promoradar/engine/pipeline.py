@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from promoradar.adapters.base import BaseMarketplaceAdapter
 from promoradar.config import AppConfig
 from promoradar.db.repository import PromoRepository
-from promoradar.engine.copywriter import AICopywriter
+from promoradar.engine.copywriter import RuleBasedCopywriter
 from promoradar.engine.scheduler import next_peak_slot, should_post_immediately
 from promoradar.engine.scorer import DealScorer
 from promoradar.models import DEFAULT_TOPICS, Deal, ScoredDeal
@@ -80,13 +80,13 @@ class PromoPipeline:
         tg: TelegramClient,
         *,
         scorer: DealScorer | None = None,
-        copywriter: AICopywriter | None = None,
+        copywriter: RuleBasedCopywriter | None = None,
     ) -> None:
         self.config = config
         self.repo = repo
         self.tg = tg
         self.scorer = scorer or DealScorer(config)
-        self.copywriter = copywriter or AICopywriter(config)
+        self.copywriter = copywriter or RuleBasedCopywriter(config)
 
     def run_cycle(
         self,

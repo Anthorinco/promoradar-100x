@@ -102,7 +102,7 @@ class OnboardingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             env_path = Path(tmp) / ".env"
             env_path.write_text(
-                "TELEGRAM_BOT_TOKEN=secret_tok_99\nSHOPEE_APP_ID=\nGROQ_API_KEY=gsk_abc\n",
+                "TELEGRAM_BOT_TOKEN=secret_tok_99\nSHOPEE_APP_ID=\nDATABASE_URL=postgresql://u:p@ep.neon.tech/db\n",
                 encoding="utf-8",
             )
             invocations: list[tuple[list[str], str]] = []
@@ -116,7 +116,7 @@ class OnboardingTests(unittest.TestCase):
                 repo="Anthorinco/promoradar-100x",
                 runner=fake_runner,
             )
-            self.assertEqual(res["synced"], ["TELEGRAM_BOT_TOKEN", "GROQ_API_KEY"])
+            self.assertEqual(res["synced"], ["TELEGRAM_BOT_TOKEN", "DATABASE_URL"])
             self.assertIn("SHOPEE_APP_ID", res["skipped_empty"])
             self.assertEqual(res["failed"], [])
 
@@ -124,9 +124,9 @@ class OnboardingTests(unittest.TestCase):
             for cmd, stdin_val in invocations:
                 joined = " ".join(cmd)
                 self.assertNotIn("secret_tok_99", joined)
-                self.assertNotIn("gsk_abc", joined)
+                self.assertNotIn("postgresql://u:p@ep.neon.tech/db", joined)
                 self.assertIn("--repo Anthorinco/promoradar-100x", joined)
-                self.assertIn(stdin_val, {"secret_tok_99", "gsk_abc"})
+                self.assertIn(stdin_val, {"secret_tok_99", "postgresql://u:p@ep.neon.tech/db"})
 
     def test_go_live_dry_run_auto_discovers_saves_env_and_creates_7_topics(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

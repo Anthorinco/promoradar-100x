@@ -10,7 +10,7 @@ from typing import Any, Callable
 from promoradar.adapters.hybrid_intake import HybridIntakeService
 from promoradar.config import AppConfig
 from promoradar.db.repository import PromoRepository
-from promoradar.engine.copywriter import AICopywriter
+from promoradar.engine.copywriter import RuleBasedCopywriter
 from promoradar.engine.scheduler import next_peak_slot
 from promoradar.engine.scorer import DealScorer
 from promoradar.models import DEFAULT_TOPICS, Deal, Marketplace, TopicKey
@@ -56,7 +56,7 @@ class PromoBotRunner:
         tg: TelegramClient,
         *,
         scorer: DealScorer | None = None,
-        copywriter: AICopywriter | None = None,
+        copywriter: RuleBasedCopywriter | None = None,
         hybrid_intake: HybridIntakeService | None = None,
         run_pipeline_fn: Callable[[], Any] | None = None,
     ) -> None:
@@ -64,7 +64,7 @@ class PromoBotRunner:
         self.repo = repo
         self.tg = tg
         self.scorer = scorer or DealScorer(config)
-        self.copywriter = copywriter or AICopywriter(config)
+        self.copywriter = copywriter or RuleBasedCopywriter(config)
         self.hybrid_intake = hybrid_intake or HybridIntakeService(config, copywriter=self.copywriter)
         self.run_pipeline_fn = run_pipeline_fn
 

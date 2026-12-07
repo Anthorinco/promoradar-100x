@@ -6,6 +6,7 @@ import html
 from pathlib import Path
 
 from promoradar.config import AppConfig
+from promoradar.engine.copywriter import classify_discount_tier
 from promoradar.engine.pipeline import PipelineReport, PublishedEntry
 from promoradar.models import DEFAULT_TOPICS
 
@@ -20,15 +21,18 @@ def _render_entry_card(entry: PublishedEntry) -> str:
     bd = scored.breakdown
     topic_label = next((t.title for t in DEFAULT_TOPICS if t.key == scored.topic), scored.topic.value)
 
-    if bd.is_historical_low:
-        badge_cls = "badge-fire"
-        badge_txt = "🔥 MENOR PREÇO HISTÓRICO"
-    elif bd.real_drop_pct >= 30:
-        badge_cls = "badge-drop"
-        badge_txt = f"🚨 SUPER QUEDA (-{bd.real_drop_pct:.0f}%)"
-    else:
-        badge_cls = "badge-ok"
-        badge_txt = "⚡ ACHADO VERIFICADO"
+    tier = classify_discount_tier(scored)
+    cls_map = {
+        "bug": "badge-drop",
+        "historico": "badge-fire",
+        "descontasso": "badge-fire",
+        "bom_desconto": "badge-ok",
+        "descontinho": "badge-ok",
+        "verificada": "badge-ok",
+    }
+    badge_cls = cls_map.get(tier.code, "badge-ok")
+    drop_suffix = f" (-{bd.real_drop_pct:.0f}%)" if bd.real_drop_pct >= 10.0 else ""
+    badge_txt = f"{tier.emoji} {tier.label}{drop_suffix}"
 
     status_pill = (
         '<span class="pill pill-live">POSTADO AGORA</span>'

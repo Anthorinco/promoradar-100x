@@ -37,8 +37,6 @@ SECRET_KEYS: tuple[str, ...] = (
     "LOMADEE_CHANNEL",
     "AWIN_PUBLISHER_ID",
     "AWIN_MERCHANT_MAP",
-    "GROQ_API_KEY",
-    "GEMINI_API_KEY",
     "CLICK_TRACKER_BASE_URL",
 )
 
@@ -384,22 +382,13 @@ def run_doctor(
         }
     )
 
-    # 5. Optional AI & Click Tracker
-    ai_used = (
-        "Gemini (AI Pro / AI Studio)"
-        if config.gemini_api_key
-        else ("Groq" if config.groq_api_key else "Determinístico PT-BR")
-    )
+    # 5. Deterministic Rule Engine & Click Tracker
     checks.append(
         {
-            "component": "IA Copywriter",
-            "status": "OK" if (config.gemini_api_key or config.groq_api_key) else "OPTIONAL",
-            "detail": f"Modo ativo: {ai_used}.",
-            "action": (
-                "OK"
-                if (config.gemini_api_key or config.groq_api_key)
-                else "Opcional: adicione GEMINI_API_KEY (AI Studio / Google AI Pro) ou GROQ_API_KEY."
-            ),
+            "component": "Motor de Mensagens",
+            "status": "OK",
+            "detail": "100% regras/templates (zero LLM, zero custo).",
+            "action": "OK",
         }
     )
     checks.append(

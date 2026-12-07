@@ -1,21 +1,30 @@
-"""Deal title cleaner and free-tier AI copywriter (Groq -> Gemini -> deterministic fallback)."""
+"""Deterministic rule-based deal copywriter, discount-tier classifier, and free-form text parser."""
 
 from __future__ import annotations
 
-import json
+import hashlib
 import re
+from dataclasses import dataclass
 from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 from promoradar.config import AppConfig
-from promoradar.models import ScoredDeal
+from promoradar.models import ScoredDeal, TopicKey
 
 _NOISE_PATTERNS = [
     r"\[[^\]]*\]",
     r"\((?:oferta|promoção|promocao|original|envio imediato|pronta entrega)[^)]*\)",
     r"\b(?:super oferta|mega promoção|envio imediato|pronta entrega|queima de estoque)\b",
 ]
+
+
+@dataclass(frozen=True)
+class DiscountTier:
+    """Discount classification tier produced by deterministic rules."""
+
+    code: str
+    emoji: str
+    label: str
+    short_label: str
 
 
 def clean_marketplace_title(raw_title: str, max_len: int = 86) -> str:
@@ -26,7 +35,6 @@ def clean_marketplace_title(raw_title: str, max_len: int = 86) -> str:
     text = re.sub(r"[!|]{2,}", " ", text)
     text = re.sub(r"\s+", " ", text).strip(" -–|,.")
 
-    # Normalize ALL CAPS words > 4 chars while keeping short acronyms (SSD, TWS, USB, RGB)
     words: list[str] = []
     seen_lower: set[str] = set()
     for token in text.split():
@@ -46,151 +54,142 @@ def clean_marketplace_title(raw_title: str, max_len: int = 86) -> str:
     return f"{clipped}…"
 
 
-class AICopywriter:
-    """Generates crisp Portuguese deal copy with zero mandatory external dependencies."""
+def classify_discount_tier(scored: ScoredDeal) -> DiscountTier:
+    """Classify deal using explicit if/elif thresholds on real drop and historical low."""
+    bd = scored.breakdown
+    drop = bd.real_drop_pct
+    effective_price = scored.deal.effective_total_brl
 
-    def __init__(self, config: AppConfig, timeout: float = 8.0) -> None:
+    if drop >= 45.0:
+        return DiscountTier("bug", "🚨", "PREÇO DE BUG", "PREÇO DE BUG")
+    if bd.is_historical_low:
+        return DiscountTier("historico", "🔥", "MENOR PREÇO HISTÓRICO", "MENOR HISTÓRICO")
+    if drop >= 30.0:
+        return DiscountTier("descontasso", "🔥", "DESCONTAÇO", "DESCONTAÇO")
+    if drop >= 18.0:
+        return DiscountTier("bom_desconto", "⚡", "BOM DESCONTÃO", "BOM DESCONTÃO")
+    if drop >= 8.0 or effective_price <= 50.0:
+        return DiscountTier("descontinho", "🪙", "DESCONTINHO / ACHADO", "DESCONTINHO")
+    return DiscountTier("verificada", "✅", "OFERTA VERIFICADA", "VERIFICADA")
+
+
+def _fmt_brl(value: float) -> str:
+    return f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _compute_savings_brl(scored: ScoredDeal) -> float:
+    deal = scored.deal
+    ref = None
+    if scored.price_stats.avg_30d and scored.price_stats.avg_30d > deal.effective_total_brl:
+        ref = scored.price_stats.avg_30d
+    elif deal.original_price_brl and deal.original_price_brl > deal.price_brl:
+        ref = deal.original_price_brl
+    if ref is None:
+        return 0.0
+    return max(0.0, round(ref - deal.effective_total_brl, 2))
+
+
+def _topic_phrase(scored: ScoredDeal, variant: int) -> str:
+    deal = scored.deal
+    topic = scored.topic
+
+    if topic == TopicKey.TECH:
+        options = ("Upgrade pro setup pagando menos", "Ótimo custo-benefício pra tech e setup")
+        return options[variant % len(options)]
+    if topic == TopicKey.CASA:
+        options = ("Praticidade pra casa e cozinha", "Utilidade doméstica com preço baixo")
+        return options[variant % len(options)]
+    if topic == TopicKey.ATE50:
+        options = ("Achadinho barato abaixo de R$ 50", "Compra rápida sem pesar no bolso")
+        return options[variant % len(options)]
+    if topic == TopicKey.IMPORTADOS:
+        if deal.tax_estimate and deal.tax_estimate.is_under_50_usd:
+            return "Importado isento de II (≤ US$ 50, só ICMS)"
+        return "Importado com cálculo transparente de imposto"
+    if topic == TopicKey.BELEZA:
+        options = ("Cuidado pessoal e estilo pagando menos", "Item de beleza/moda em ótimo valor")
+        return options[variant % len(options)]
+    if topic == TopicKey.FLASH:
+        options = ("Corre que costuma acabar rápido", "Oportunidade relâmpago em destaque")
+        return options[variant % len(options)]
+    return "Aproveite antes do lote virar"
+
+
+class RuleBasedCopywriter:
+    """100% rule-based Portuguese copywriter (no LLMs, zero API cost)."""
+
+    def __init__(self, config: AppConfig | None = None) -> None:
         self.config = config
-        self.timeout = timeout
+
+    def classify_tier(self, scored: ScoredDeal) -> DiscountTier:
+        """Expose discount tier classification for callers."""
+        return classify_discount_tier(scored)
 
     def generate_copy(self, scored: ScoredDeal) -> tuple[str, str]:
-        """Return (clean_headline, persuasive_hook) via Gemini (AI Pro), Groq, or fallback."""
-        fallback_headline = clean_marketplace_title(scored.deal.title)
-        fallback_hook = self._deterministic_hook(scored)
+        """Build (clean_headline, rule_based_hook) from product, tier, topic, and extras."""
+        deal = scored.deal
+        bd = scored.breakdown
+        headline = clean_marketplace_title(deal.title)
+        tier = classify_discount_tier(scored)
 
-        prompt = self._build_prompt(scored, fallback_headline)
+        variant = hashlib.md5(deal.external_id.encode("utf-8")).digest()[0]
+        savings = _compute_savings_brl(scored)
 
-        if self.config.gemini_api_key:
-            result = self._try_gemini(prompt)
-            if result:
-                return result
+        # 1. Lead sentence based on discount tier + savings in R$
+        if tier.code == "bug":
+            lead_opts = (
+                f"Preço de bug! Queda de {bd.real_drop_pct:.0f}%",
+                f"Queda absurda de {bd.real_drop_pct:.0f}% — valor fora da curva",
+            )
+            lead = lead_opts[variant % len(lead_opts)]
+        elif tier.code == "historico":
+            lead_opts = (
+                "Menor preço dos últimos 30 dias",
+                "Bateu o menor valor do nosso histórico",
+            )
+            lead = lead_opts[variant % len(lead_opts)]
+        elif tier.code == "descontasso":
+            lead = f"Descontaço real de {bd.real_drop_pct:.0f}%"
+        elif tier.code == "bom_desconto":
+            lead = f"Bom descontão de {bd.real_drop_pct:.0f}% pra aproveitar"
+        elif tier.code == "descontinho":
+            if bd.real_drop_pct >= 8.0:
+                lead = f"Descontinho honesto (-{bd.real_drop_pct:.0f}%)"
+            else:
+                lead = "Achadinho com ótimo preço"
+        else:
+            lead = "Oferta checada no radar"
 
-        if self.config.groq_api_key:
-            result = self._try_groq(prompt)
-            if result:
-                return result
+        if savings >= 5.0 and not (deal.is_international and deal.tax_estimate):
+            lead = f"{lead} (economize R$ {_fmt_brl(savings)})"
 
-        return fallback_headline, fallback_hook
+        # 2. Niche/topic phrase
+        topic_part = _topic_phrase(scored, variant)
+
+        # 3. Modifiers (coupon, free shipping, social proof)
+        extras: list[str] = []
+        if deal.coupon_code:
+            extras.append(f"Cupom {deal.coupon_code}")
+        if deal.free_shipping:
+            extras.append("Frete grátis")
+        if deal.sales_count >= 1000 and (deal.seller_rating or 0.0) >= 4.8:
+            extras.append("muito bem avaliado")
+
+        parts = [lead, topic_part]
+        if extras:
+            parts.append(" • ".join(extras))
+
+        hook = " | ".join(parts)
+        if len(hook) > 140:
+            hook = f"{lead} | {topic_part}"
+        if len(hook) > 140:
+            hook = hook[:139].rstrip(" |•,") + "…"
+
+        return headline, hook
 
     def extract_deal_from_text(self, raw_text: str) -> dict[str, Any] | None:
-        """Extract deal fields from forwarded free-form text using Gemini + regex fallback."""
-        baseline = parse_freeform_deal_text(raw_text)
-        if not self.config.gemini_api_key:
-            return baseline
-
-        prompt = (
-            "Extraia os dados de uma promoção brasileira em JSON estrito com as chaves: "
-            '{"url":"...","title":"...","price_brl":0.0,"original_price_brl":null,"coupon_code":null,"affiliate_url":null}.\n'
-            f"Texto:\n{raw_text[:1500]}"
-        )
-        raw_resp = self._call_gemini_raw(prompt, max_tokens=220)
-        if raw_resp:
-            match = re.search(r"\{.*\}", raw_resp, flags=re.DOTALL)
-            if match:
-                try:
-                    parsed = json.loads(match.group(0))
-                    if isinstance(parsed, dict) and (parsed.get("url") or (baseline and baseline.get("url"))):
-                        merged = dict(baseline or {})
-                        for key in ("url", "title", "price_brl", "original_price_brl", "coupon_code", "affiliate_url"):
-                            val = parsed.get(key)
-                            if val not in (None, "", 0, 0.0):
-                                merged[key] = val
-                        return merged
-                except ValueError:
-                    pass
-        return baseline
-
-    @staticmethod
-    def _deterministic_hook(scored: ScoredDeal) -> str:
-        deal = scored.deal
-        bd = scored.breakdown
-        if bd.is_historical_low:
-            base = "Menor preço registrado no nosso histórico de 30 dias"
-        elif bd.real_drop_pct >= 25.0:
-            base = f"Queda real de {bd.real_drop_pct:.0f}% em relação à média recente"
-        elif deal.coupon_code:
-            base = f"Use o cupom {deal.coupon_code} antes que o lote acabe"
-        elif deal.is_international and deal.tax_estimate and deal.tax_estimate.is_under_50_usd:
-            base = "Abaixo de US$ 50: isento de Imposto de Importação (só ICMS)"
-        else:
-            base = f"Alta aprovação ({deal.seller_rating or 4.8:.1f}★) e ótimo custo-benefício"
-
-        if deal.free_shipping and "frete" not in base.lower():
-            return f"{base} • Frete grátis disponível"
-        return base
-
-    @staticmethod
-    def _build_prompt(scored: ScoredDeal, clean_title: str) -> str:
-        deal = scored.deal
-        bd = scored.breakdown
-        return (
-            "Você é editor de um canal brasileiro de promoções no Telegram.\n"
-            "Reescreva em português natural, direto e sem exagero mentiroso.\n"
-            "Responda APENAS JSON válido no formato {\"headline\":\"...\",\"hook\":\"...\"}.\n"
-            "Regras: headline <= 80 chars sem caps lock; hook <= 110 chars focado em benefício/economia real.\n"
-            f"Dados: loja={deal.marketplace.display_name}, titulo={clean_title}, "
-            f"preco=R${deal.effective_total_brl:.2f}, queda_real={bd.real_drop_pct:.1f}%, "
-            f"menor_historico={bd.is_historical_low}, cupom={deal.coupon_code or 'nenhum'}, "
-            f"frete_gratis={deal.free_shipping}."
-        )
-
-    def _try_groq(self, prompt: str) -> tuple[str, str] | None:
-        url = "https://api.groq.com/openai/v1/chat/completions"
-        body = {
-            "model": self.config.groq_model,
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.3,
-            "max_tokens": 160,
-        }
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.config.groq_api_key}",
-        }
-        try:
-            req = Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
-            with urlopen(req, timeout=self.timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            text = data["choices"][0]["message"]["content"]
-            return self._parse_json_copy(text)
-        except (HTTPError, URLError, KeyError, IndexError, ValueError, TimeoutError):
-            return None
-
-    def _call_gemini_raw(self, prompt: str, *, max_tokens: int = 160) -> str | None:
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.config.gemini_model}:generateContent?key={self.config.gemini_api_key}"
-        )
-        body = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": max_tokens},
-        }
-        headers = {"Content-Type": "application/json"}
-        try:
-            req = Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
-            with urlopen(req, timeout=self.timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            return str(data["candidates"][0]["content"]["parts"][0]["text"])
-        except (HTTPError, URLError, KeyError, IndexError, ValueError, TimeoutError):
-            return None
-
-    def _try_gemini(self, prompt: str) -> tuple[str, str] | None:
-        text = self._call_gemini_raw(prompt, max_tokens=160)
-        return self._parse_json_copy(text) if text else None
-
-    @staticmethod
-    def _parse_json_copy(raw_text: str) -> tuple[str, str] | None:
-        match = re.search(r"\{.*\}", raw_text, flags=re.DOTALL)
-        if not match:
-            return None
-        try:
-            parsed = json.loads(match.group(0))
-        except ValueError:
-            return None
-        headline = str(parsed.get("headline", "")).strip()
-        hook = str(parsed.get("hook", "")).strip()
-        if not headline or not hook:
-            return None
-        return clean_marketplace_title(headline, max_len=86), hook[:120]
+        """Extract deal fields deterministically from forwarded free-form text."""
+        return parse_freeform_deal_text(raw_text)
 
 
 def _parse_br_price(raw: str) -> float | None:
@@ -245,7 +244,6 @@ def parse_freeform_deal_text(raw_text: str) -> dict[str, Any] | None:
     if coup_match:
         coupon = coup_match.group(1).upper()
 
-    # Build clean title from non-URL, non-price text
     title_src = raw_text
     for u in urls:
         title_src = title_src.replace(u, " ")

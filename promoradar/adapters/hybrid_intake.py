@@ -13,7 +13,7 @@ from promoradar.adapters.amazon import append_amazon_tag
 from promoradar.adapters.base import detect_marketplace, extract_domain
 from promoradar.adapters.http_client import HttpClient, HttpStatusError
 from promoradar.config import AppConfig
-from promoradar.engine.copywriter import AICopywriter
+from promoradar.engine.copywriter import RuleBasedCopywriter
 from promoradar.models import Deal, Marketplace
 
 
@@ -92,13 +92,13 @@ class HybridIntakeService:
         http: HttpClient | None = None,
         shopee_adapter: Any = None,
         aliexpress_adapter: Any = None,
-        copywriter: AICopywriter | None = None,
+        copywriter: RuleBasedCopywriter | None = None,
     ) -> None:
         self.config = config
         self.http = http or HttpClient(timeout=8.0, max_retries=0)
         self.shopee_adapter = shopee_adapter
         self.aliexpress_adapter = aliexpress_adapter
-        self.copywriter = copywriter or AICopywriter(config)
+        self.copywriter = copywriter or RuleBasedCopywriter(config)
         self.network_adapter = CuratedFeedAdapter(config, http=self.http)
 
     def try_fetch_public_metadata(self, url: str) -> dict[str, Any] | None:

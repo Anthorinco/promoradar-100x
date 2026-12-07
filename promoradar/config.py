@@ -136,12 +136,6 @@ class AppConfig:
     awin_merchant_map: dict[str, str] = field(default_factory=dict)
     curated_feeds: list[str] = field(default_factory=list)
 
-    # Free AI Copywriters (optional)
-    groq_api_key: str = ""
-    groq_model: str = "llama-3.1-8b-instant"
-    gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
-
     # Pipeline & Scoring
     click_tracker_base_url: str = ""
     min_score_to_post: float = 65.0
@@ -187,10 +181,6 @@ class AppConfig:
             awin_publisher_id=os.getenv("AWIN_PUBLISHER_ID", "").strip(),
             awin_merchant_map=_parse_kv_map(os.getenv("AWIN_MERCHANT_MAP")),
             curated_feeds=_parse_csv_list(os.getenv("CURATED_FEEDS")),
-            groq_api_key=os.getenv("GROQ_API_KEY", "").strip(),
-            groq_model=os.getenv("GROQ_MODEL", "llama-3.1-8b-instant").strip(),
-            gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
-            gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
             click_tracker_base_url=os.getenv("CLICK_TRACKER_BASE_URL", "").strip().rstrip("/"),
             min_score_to_post=_parse_float(os.getenv("MIN_SCORE_TO_POST"), 65.0),
             flash_deal_min_score=_parse_float(os.getenv("FLASH_DEAL_MIN_SCORE"), 85.0),

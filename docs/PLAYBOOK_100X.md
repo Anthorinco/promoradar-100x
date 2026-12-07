@@ -46,7 +46,7 @@ Este guia documenta passo a passo como colocar o ecossistema **PromoRadar 100x**
 
 ### E. Mercado Livre, Shein e Temu (Adaptador Híbrido Sancionado + Encaminhamento Inteligente)
 - Essas plataformas **não liberam API pública de afiliados** para buscar catálogo e converter links em massa, e o Mercado Livre aplica bloqueios `403 PolicyAgent` contra scraping.
-- Para não arriscar banimento da sua conta (e retenção de saldo), basta **encaminhar qualquer mensagem/texto de oferta com link no privado do seu bot** (ou usar `/add`). O Gemini + parser determinístico extraem título, preço De/Por e cupom automaticamente:
+- Para não arriscar banimento da sua conta (e retenção de saldo), basta **encaminhar qualquer mensagem/texto de oferta com link no privado do seu bot** (ou usar `/add`). O parser determinístico extrai título, preço De/Por e cupom automaticamente, e o motor de regras classifica por faixa (`DESCONTINHO`, `BOM DESCONTÃO`, `DESCONTAÇO`, `MENOR HISTÓRICO`, `PREÇO DE BUG`):
   ```text
   /add https://www.mercadolivre.com.br/produto | Air Fryer Philco 5,5L | 219.00 | 449.00 | CASA20 | https://mercadolivre.com/sec/SEU_LINK
   ```
@@ -56,16 +56,15 @@ Este guia documenta passo a passo como colocar o ecossistema **PromoRadar 100x**
 
 ## 3. Hospedagem a R$ 0/mês (Rota Principal Recomendada)
 
-### Rota Principal — VPS Oracle 24/7 + Neon PostgreSQL + Gemini (Google AI Pro)
-Se você já tem VPS Oracle, banco no Neon e assinatura Google AI Pro, esta é a arquitetura mais rápida, sem atraso de cron e com bot interativo em tempo real:
+### Rota Principal — VPS Oracle 24/7 + Neon PostgreSQL (Zero LLM)
+Se você já tem VPS Oracle e banco no Neon, esta é a arquitetura mais rápida, sem atraso de cron, sem custo de API de IA e com bot interativo em tempo real:
 1. No Neon, copie a `DATABASE_URL` (`postgresql://...`) para o `.env`.
-2. No Google AI Studio (com sua conta Google AI Pro / créditos mensais ou free tier), gere `GEMINI_API_KEY` para o `.env`.
-3. Na sua VPS Oracle, rode o instalador 1-comando:
+2. Na sua VPS Oracle, rode o instalador 1-comando:
    ```bash
    sudo bash deploy/install_oracle_vps.sh
    ```
    Ou suba via Docker (`cd deploy && docker compose up -d`).
-4. Roda bot interativo 24/7 (`/buscar`, `/alerta`, votação `🔥/❄️/⚠️`, `/add` ou encaminhamento no privado) + fila de pico BRT sem depender de atrasos do GitHub Actions.
+3. Roda bot interativo 24/7 (`/buscar`, `/alerta`, votação `🔥/❄️/⚠️`, `/add` ou encaminhamento no privado) + fila de pico BRT sem depender de atrasos do GitHub Actions.
 
 ### Rota Alternativa Serverless — GitHub Actions + Neon (ou Turso)
 1. Use o repositório privado no GitHub (`Anthorinco/promoradar-100x`).

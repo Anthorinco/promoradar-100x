@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from promoradar.engine.copywriter import classify_discount_tier
 from promoradar.models import ScoredDeal
 
 TELEGRAM_CAPTION_LIMIT = 1024
@@ -23,11 +24,13 @@ def escape_html(value: str) -> str:
 def _select_badge(scored: ScoredDeal, expired: bool) -> str:
     if expired:
         return "❌ <b>[OFERTA ESGOTADA]</b>"
-    if scored.breakdown.is_historical_low:
-        return "🔥 <b>MENOR PREÇO HISTÓRICO</b>"
-    if scored.breakdown.real_drop_pct >= 30.0:
-        return f"🚨 <b>SUPER QUEDA (-{scored.breakdown.real_drop_pct:.0f}%)</b>"
-    return "⚡ <b>ACHADO VERIFICADO</b>"
+    tier = classify_discount_tier(scored)
+    drop_suffix = (
+        f" (-{scored.breakdown.real_drop_pct:.0f}%)"
+        if scored.breakdown.real_drop_pct >= 10.0
+        else ""
+    )
+    return f"{tier.emoji} <b>{escape_html(tier.label)}{drop_suffix}</b>"
 
 
 def format_deal_html(
@@ -63,8 +66,10 @@ def format_deal_html(
         ]
     else:
         if ref_price:
+            savings = ref_price - deal.effective_total_brl
+            sav_txt = f" <i>(economize R$ {_fmt_brl(savings)})</i>" if savings >= 5.0 else ""
             price_lines = [
-                f"💸 De <s>R$ {_fmt_brl(ref_price)}</s> → <b>Por R$ {_fmt_brl(deal.price_brl)}</b>"
+                f"💸 De <s>R$ {_fmt_brl(ref_price)}</s> → <b>Por R$ {_fmt_brl(deal.price_brl)}</b>{sav_txt}"
             ]
         else:
             price_lines = [f"💰 <b>Por R$ {_fmt_brl(deal.price_brl)}</b>"]

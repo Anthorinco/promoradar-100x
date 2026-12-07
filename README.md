@@ -9,9 +9,9 @@ Sistema autônomo **multi-marketplace** de curadoria, filtragem anti-desconto fa
 3. **Remessa Conforme Brasil (2026)**: calcula automaticamente **0% de II até US$ 50 + ICMS** e **60% II c/ desconto US$ 30 + ICMS acima de US$ 50**, evitando divulgar importados inviáveis.
 4. **Alertas Pessoais por DM (`/alerta ssd 280`)**: cada membro configura alertas próprios e recebe DM instantânea antes mesmo da fila de pico.
 5. **Votação Comunitária + Auto-Esgotado**: botões inline `🔥 Valeu`, `❄️ Caro`, `⚠️ Esgotou`; ao atingir o limite de votos `Esgotou`, o bot edita o post para `[OFERTA ESGOTADA]` automaticamente.
-6. **Multi-Marketplace Oficial + Encaminhamento Inteligente**:
+6. **Multi-Marketplace Oficial + Encaminhamento Inteligente (100% Regras, Zero LLM)**:
    - **Oficial Grátis:** Shopee Brasil (GraphQL SHA256), AliExpress Open Platform (HMAC-SHA256), Amazon Creators API (OAuth 2.0 2026 + fallback `?tag=`), Lomadee e Awin (deep links + feeds JSON/CSV/RSS).
-   - **Híbrido Sancionado + Gemini (Mercado Livre, Shein, Temu):** encaminhe qualquer mensagem/link no privado do bot (ou use `/add`) para extrair título/preço/cupom automaticamente com **Gemini (Google AI Pro)** + gerar o card pronto em 1 clique, sem scraping ilegal nem quebra de `403 PolicyAgent`.
+   - **Híbrido Sancionado (Mercado Livre, Shein, Temu):** encaminhe qualquer mensagem/link no privado do bot (ou use `/add`) para extrair título/preço/cupom via parser determinístico + gerar texto pronto por faixas de desconto (`PREÇO DE BUG`, `MENOR HISTÓRICO`, `DESCONTAÇO`, `BOM DESCONTÃO`, `DESCONTINHO`) sem custo de LLM e sem scraping ilegal.
 
 ## Início Rápido (Teste Offline Agora)
 
@@ -48,7 +48,7 @@ Esse comando semeia um histórico realista de 30 dias, roda toda a inteligência
 - `promoradar/config.py`: parser `.env` sem dependências e `AppConfig`.
 - `promoradar/models.py`: modelos normalizados (`Deal`, `TaxEstimate`, `ScoredDeal`, `DEFAULT_TOPICS`).
 - `promoradar/db/`: backend multi-dialeto (`NeonHTTPBackend` PostgreSQL via `/sql`, `TursoHTTPBackend` via Hrana `/v2/pipeline` e `SQLiteBackend`).
-- `promoradar/engine/`: `tax_br.py` (Remessa Conforme), `categorizer.py`, `scorer.py`, `copywriter.py` (Gemini / Google AI Pro -> Groq -> determinístico + extração de texto livre), `scheduler.py` (horários de pico BRT) e `pipeline.py`.
+- `promoradar/engine/`: `tax_br.py` (Remessa Conforme), `categorizer.py`, `scorer.py`, `copywriter.py` (motor 100% regras/templates por faixas de desconto + parser de texto encaminhado, zero LLM), `scheduler.py` (horários de pico BRT) e `pipeline.py`.
 - `promoradar/adapters/`: `shopee.py`, `aliexpress.py`, `amazon.py`, `affiliate_networks.py` (Lomadee/Awin + feeds), `hybrid_intake.py`, `demo.py`.
 - `promoradar/telegram/`: `client.py` (throttle 1 msg/s + retry `429`), `formatter.py` (escape HTML + teto 1024 chars), `bot_runner.py`.
 - `worker/click_tracker.js`: Cloudflare Worker de rastreamento de cliques com proteção contra *open redirect*.

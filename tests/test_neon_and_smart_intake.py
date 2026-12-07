@@ -1,10 +1,9 @@
-"""Tests for Neon PostgreSQL HTTP backend, Gemini priority, and free-form promo intake."""
+"""Tests for Neon PostgreSQL HTTP backend, rule-based discount tiers, and free-form promo intake."""
 
 from __future__ import annotations
 
 import json
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from promoradar.config import AppConfig
@@ -17,7 +16,11 @@ from promoradar.db.backend import (
 )
 from promoradar.db.repository import PromoRepository
 from promoradar.db.schema import POSTGRES_SCHEMA_STATEMENTS
-from promoradar.engine.copywriter import AICopywriter, parse_freeform_deal_text
+from promoradar.engine.copywriter import (
+    RuleBasedCopywriter,
+    classify_discount_tier,
+    parse_freeform_deal_text,
+)
 from promoradar.models import Deal, Marketplace, PriceStats, ScoreBreakdown, ScoredDeal, TopicKey
 from promoradar.telegram.bot_runner import PromoBotRunner
 from promoradar.telegram.client import TelegramClient
@@ -138,33 +141,86 @@ class NeonAndSmartIntakeTests(unittest.TestCase):
         repo.mark_alert_triggered(aid, "shopee", "x99")  # ON CONFLICT DO NOTHING
         backend.close()
 
-    def test_gemini_prioritized_over_groq_and_freeform_parser(self) -> None:
-        cfg = AppConfig(gemini_api_key="gem_key", groq_api_key="groq_key")
-        cw = AICopywriter(cfg)
-        deal = Deal(
-            marketplace=Marketplace.MERCADO_LIVRE,
-            external_id="ml1",
-            title="Air Fryer 5L",
-            url="https://mercadolivre.com.br/p/1",
-            price_brl=219.0,
+    def test_rule_based_discount_tiers_and_freeform_parser(self) -> None:
+        cw = RuleBasedCopywriter(AppConfig())
+
+        def _make_scored(
+            *,
+            ext_id: str,
+            price: float,
+            orig: float | None,
+            drop: float,
+            is_low: bool = False,
+            topic: TopicKey = TopicKey.TECH,
+            coupon: str | None = None,
+            free_ship: bool = False,
+            sales: int = 1200,
+        ) -> ScoredDeal:
+            deal = Deal(
+                marketplace=Marketplace.MERCADO_LIVRE,
+                external_id=ext_id,
+                title="Air Fryer Philco 5L Digital",
+                url="https://mercadolivre.com.br/p/1",
+                price_brl=price,
+                original_price_brl=orig,
+                coupon_code=coupon,
+                free_shipping=free_ship,
+                sales_count=sales,
+                seller_rating=4.9,
+            )
+            return ScoredDeal(
+                deal=deal,
+                score=85.0,
+                topic=topic,
+                eligible=True,
+                rejection_reason=None,
+                breakdown=ScoreBreakdown(real_drop_pct=drop, is_historical_low=is_low),
+                price_stats=PriceStats(samples=5, avg_30d=orig, min_ever=price if is_low else None),
+            )
+
+        # Verify all 5 rule tiers via if/elif thresholds
+        self.assertEqual(
+            classify_discount_tier(_make_scored(ext_id="t1", price=100, orig=200, drop=50.0)).code,
+            "bug",
         )
-        scored = ScoredDeal(
-            deal=deal,
-            score=85.0,
-            topic=TopicKey.FLASH,
-            eligible=True,
-            rejection_reason=None,
-            breakdown=ScoreBreakdown(),
-            price_stats=PriceStats(),
+        self.assertEqual(
+            classify_discount_tier(_make_scored(ext_id="t2", price=150, orig=220, drop=32.0, is_low=True)).code,
+            "historico",
         )
-        with (
-            patch.object(cw, "_try_gemini", return_value=("Air Fryer 5L", "Menor preço")) as m_gem,
-            patch.object(cw, "_try_groq", return_value=("Outro", "Outro")) as m_groq,
-        ):
-            headline, hook = cw.generate_copy(scored)
-        self.assertEqual((headline, hook), ("Air Fryer 5L", "Menor preço"))
-        m_gem.assert_called_once()
-        m_groq.assert_not_called()
+        self.assertEqual(
+            classify_discount_tier(_make_scored(ext_id="t3", price=130, orig=200, drop=35.0)).code,
+            "descontasso",
+        )
+        self.assertEqual(
+            classify_discount_tier(_make_scored(ext_id="t4", price=160, orig=200, drop=20.0)).code,
+            "bom_desconto",
+        )
+        self.assertEqual(
+            classify_discount_tier(_make_scored(ext_id="t5", price=88, orig=100, drop=12.0)).code,
+            "descontinho",
+        )
+        self.assertEqual(
+            classify_discount_tier(_make_scored(ext_id="t6", price=195, orig=200, drop=2.5)).code,
+            "verificada",
+        )
+
+        # Verify rule copy combines savings, topic phrase, coupon, and shipping without any LLM call
+        sample = _make_scored(
+            ext_id="combo1",
+            price=219.0,
+            orig=400.0,
+            drop=35.0,
+            topic=TopicKey.CASA,
+            coupon="CASA20",
+            free_ship=True,
+        )
+        headline, hook = cw.generate_copy(sample)
+        self.assertEqual(headline, "Air Fryer Philco 5L Digital")
+        self.assertIn("Descontaço real de 35%", hook)
+        self.assertIn("R$ 181,00", hook)
+        self.assertIn("casa", hook.lower())
+        self.assertIn("Cupom CASA20", hook)
+        self.assertIn("Frete grátis", hook)
 
         parsed = parse_freeform_deal_text(
             "🔥 Fritadeira Elétrica Air Fryer Mondial 5L\n"
