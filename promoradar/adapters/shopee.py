@@ -117,6 +117,8 @@ class ShopeeAdapter(BaseMarketplaceAdapter):
                 if not item_id or item_id in deals_by_id:
                     continue
                 price_min = float(node.get("priceMin") or 0.0)
+                if price_min <= 0:
+                    continue
                 price_max = float(node.get("priceMax") or 0.0)
                 discount_pct = float(node.get("priceDiscountRate") or 0.0)
                 original_price = price_max if price_max > price_min else None

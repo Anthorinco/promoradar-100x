@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -109,16 +110,19 @@ class PromoPipeline:
         for q_item in due_items:
             if report.posted_count >= self.config.max_posts_per_run or not target_chat:
                 break
-            self._publish_payload(
-                target_chat=target_chat,
-                thread_id=topics_map.get(q_item.topic_key),
-                marketplace=q_item.marketplace,
-                external_id=q_item.external_id,
-                topic_key=q_item.topic_key,
-                payload=q_item.payload,
-            )
-            self.repo.update_queue_status(q_item.id, "posted")
-            report.posted_count += 1
+            try:
+                self._publish_payload(
+                    target_chat=target_chat,
+                    thread_id=topics_map.get(q_item.topic_key),
+                    marketplace=q_item.marketplace,
+                    external_id=q_item.external_id,
+                    topic_key=q_item.topic_key,
+                    payload=q_item.payload,
+                )
+                self.repo.update_queue_status(q_item.id, "posted")
+                report.posted_count += 1
+            except Exception as exc:
+                logger.warning("Failed to publish queued item #%s: %s", q_item.id, exc)
 
         # 2. Collect raw deals across all configured adapters safely
         raw_deals: list[Deal] = []
@@ -222,27 +226,30 @@ class PromoPipeline:
             }
 
             if can_post_now:
-                post_id = self._publish_payload(
-                    target_chat=target_chat,
-                    thread_id=topics_map.get(scored.topic.value),
-                    marketplace=deal.marketplace.value,
-                    external_id=deal.external_id,
-                    topic_key=scored.topic.value,
-                    payload=payload,
-                )
-                report.posted_count += 1
-                report.published.append(
-                    PublishedEntry(
-                        scored=scored,
-                        headline=headline,
-                        hook=hook,
-                        affiliate_url=aff_url,
-                        tracked_url=tracked_url,
-                        caption_html=caption,
-                        post_id=post_id,
-                        status="posted",
+                try:
+                    post_id = self._publish_payload(
+                        target_chat=target_chat,
+                        thread_id=topics_map.get(scored.topic.value),
+                        marketplace=deal.marketplace.value,
+                        external_id=deal.external_id,
+                        topic_key=scored.topic.value,
+                        payload=payload,
                     )
-                )
+                    report.posted_count += 1
+                    report.published.append(
+                        PublishedEntry(
+                            scored=scored,
+                            headline=headline,
+                            hook=hook,
+                            affiliate_url=aff_url,
+                            tracked_url=tracked_url,
+                            caption_html=caption,
+                            post_id=post_id,
+                            status="posted",
+                        )
+                    )
+                except Exception as exc:
+                    logger.warning("Failed to publish deal %s: %s", deal.external_id, exc)
             else:
                 slot = next_peak_slot(now_dt).strftime("%Y-%m-%dT%H:%M:%SZ")
                 self.repo.enqueue_post(
@@ -289,11 +296,12 @@ class PromoPipeline:
         matches = self.repo.find_matching_alerts(deal)
         sent_count = 0
         for alert in matches:
+            safe_url = html.escape(tracked_url, quote=True)
             text = (
                 f"🔔 <b>Alerta Pessoal Disparado (#{alert.id}: {escape_html(alert.keyword)})</b>\n\n"
                 f"<b>{escape_html(deal.title)}</b>\n"
                 f"💰 <b>R$ {deal.effective_total_brl:.2f}</b> em {escape_html(deal.marketplace.display_name)}\n"
-                f'🛒 <a href="{tracked_url}">Abrir oferta agora</a>'
+                f'🛒 <a href="{safe_url}">Abrir oferta agora</a>'
             )
             try:
                 self.tg.send_message(chat_id=alert.user_id, text=text)
@@ -328,22 +336,13 @@ class PromoPipeline:
         image_url = payload.get("image_url")
         temp_kb = build_deal_keyboard(0, aff_url)
 
-        if image_url:
-            sent = self.tg.send_photo(
-                chat_id=target_chat,
-                photo=str(image_url),
-                caption=caption,
-                message_thread_id=thread_id,
-                reply_markup=temp_kb,
-            )
-        else:
-            sent = self.tg.send_message(
-                chat_id=target_chat,
-                text=caption,
-                message_thread_id=thread_id,
-                reply_markup=temp_kb,
-                disable_web_page_preview=False,
-            )
+        sent = self.tg.send_deal_post(
+            chat_id=target_chat,
+            caption_html=caption,
+            image_url=str(image_url) if image_url else None,
+            message_thread_id=thread_id,
+            reply_markup=temp_kb,
+        )
 
         msg_id = int(sent["message_id"])
         post_id = self.repo.record_posted_deal(
@@ -373,17 +372,10 @@ class PromoPipeline:
         mirror_id = self.config.telegram_channel_chat_id
         if mirror_id and str(mirror_id) != str(target_chat):
             mirror_kb = build_deal_keyboard(post_id, aff_url)
-            if image_url:
-                self.tg.send_photo(
-                    chat_id=mirror_id,
-                    photo=str(image_url),
-                    caption=caption,
-                    reply_markup=mirror_kb,
-                )
-            else:
-                self.tg.send_message(
-                    chat_id=mirror_id,
-                    text=caption,
-                    reply_markup=mirror_kb,
-                )
+            self.tg.send_deal_post(
+                chat_id=mirror_id,
+                caption_html=caption,
+                image_url=str(image_url) if image_url else None,
+                reply_markup=mirror_kb,
+            )
         return post_id

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 import time
@@ -109,7 +110,7 @@ class PromoBotRunner:
         guide_lines = [
             "🚀 <b>BEM-VINDO AO PROMORADAR 100X</b>",
             "",
-            "Este grupo usa <b>Tópicos Organizados</b> + IA anti-desconto falso:",
+            "Este grupo usa <b>Tópicos Organizados</b> + radar anti-desconto falso:",
             *[f"• <b>{escape_html(s.title)}</b>: {escape_html(s.description)}" for s in DEFAULT_TOPICS],
             "",
             "🔔 <b>Alerta Pessoal Grátis:</b> chame o bot no privado e envie <code>/alerta ssd 250</code>.",
@@ -185,8 +186,9 @@ class PromoBotRunner:
             lines = [f"🔎 <b>Resultados para {escape_html(args)}:</b>", ""]
             for r in rows:
                 url = r.get("latest_post_url") or r.get("affiliate_url") or r.get("url")
+                safe_url = html.escape(str(url), quote=True)
                 lines.append(
-                    f'• <a href="{url}">{escape_html(str(r["title"])[:70])}</a> — <b>R$ {float(r["last_price"]):.2f}</b>'
+                    f'• <a href="{safe_url}">{escape_html(str(r["title"])[:70])}</a> — <b>R$ {float(r["last_price"]):.2f}</b>'
                 )
             self.tg.send_message(chat_id=chat_id, message_thread_id=thread_id, text="\n".join(lines))
             return
@@ -421,12 +423,30 @@ class PromoBotRunner:
                         new_cap = "❌ <b>[OFERTA ESGOTADA PELOS MEMBROS]</b>\n\n" + old_cap
                     else:
                         new_cap = old_cap
-                    self.tg.edit_message_caption(
-                        chat_id=chat_id,
-                        message_id=int(message_id),
-                        caption=new_cap[:1024],
-                        reply_markup=kb,
-                    )
+                    if "text" in msg and "photo" not in msg:
+                        self.tg.edit_message_text(
+                            chat_id=chat_id,
+                            message_id=int(message_id),
+                            text=new_cap[:4096],
+                            reply_markup=kb,
+                            disable_web_page_preview=False,
+                        )
+                    else:
+                        try:
+                            self.tg.edit_message_caption(
+                                chat_id=chat_id,
+                                message_id=int(message_id),
+                                caption=new_cap[:1024],
+                                reply_markup=kb,
+                            )
+                        except TelegramAPIError:
+                            self.tg.edit_message_text(
+                                chat_id=chat_id,
+                                message_id=int(message_id),
+                                text=new_cap[:4096],
+                                reply_markup=kb,
+                                disable_web_page_preview=False,
+                            )
                 else:
                     self.tg.edit_message_reply_markup(
                         chat_id=chat_id,
@@ -485,22 +505,13 @@ class PromoBotRunner:
         image_url = payload.get("image_url")
 
         temp_kb = build_deal_keyboard(0, aff_url)
-        if image_url:
-            sent = self.tg.send_photo(
-                chat_id=target_chat,
-                photo=str(image_url),
-                caption=caption,
-                message_thread_id=thread_id,
-                reply_markup=temp_kb,
-            )
-        else:
-            sent = self.tg.send_message(
-                chat_id=target_chat,
-                text=caption,
-                message_thread_id=thread_id,
-                reply_markup=temp_kb,
-                disable_web_page_preview=False,
-            )
+        sent = self.tg.send_deal_post(
+            chat_id=target_chat,
+            caption_html=caption,
+            image_url=str(image_url) if image_url else None,
+            message_thread_id=thread_id,
+            reply_markup=temp_kb,
+        )
 
         msg_id = int(sent["message_id"])
         post_id = self.repo.record_posted_deal(
@@ -529,19 +540,12 @@ class PromoBotRunner:
 
         if self.config.telegram_channel_chat_id and str(self.config.telegram_channel_chat_id) != str(target_chat):
             mirror_kb = build_deal_keyboard(post_id, aff_url)
-            if image_url:
-                self.tg.send_photo(
-                    chat_id=self.config.telegram_channel_chat_id,
-                    photo=str(image_url),
-                    caption=caption,
-                    reply_markup=mirror_kb,
-                )
-            else:
-                self.tg.send_message(
-                    chat_id=self.config.telegram_channel_chat_id,
-                    text=caption,
-                    reply_markup=mirror_kb,
-                )
+            self.tg.send_deal_post(
+                chat_id=self.config.telegram_channel_chat_id,
+                caption_html=caption,
+                image_url=str(image_url) if image_url else None,
+                reply_markup=mirror_kb,
+            )
 
         self.repo.update_queue_status(item.id, "posted")
         return post_id
@@ -567,7 +571,7 @@ class PromoBotRunner:
     def run_forever(self) -> None:
         """24/7 bot loop: handles live Telegram commands and periodic autonomous sweeps."""
         self.register_bot_commands()
-        last_sweep = 0.0
+        last_sweep: float | None = None
         logger.info("PromoRadar 100x bot daemon started.")
         while True:
             try:
@@ -577,7 +581,7 @@ class PromoBotRunner:
                 time.sleep(5)
 
             now = time.monotonic()
-            if self.run_pipeline_fn and (now - last_sweep) >= self.config.bot_poll_interval_sec:
+            if self.run_pipeline_fn and (last_sweep is None or (now - last_sweep) >= self.config.bot_poll_interval_sec):
                 try:
                     self.run_pipeline_fn()
                 except Exception as exc:

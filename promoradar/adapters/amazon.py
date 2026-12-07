@@ -62,7 +62,7 @@ class AmazonCreatorsAdapter(BaseMarketplaceAdapter):
             "client_secret": self.config.amazon_client_secret,
             "scope": "creatorsapi::default",
         }
-        resp = self.http.post_json(self.token_url, payload)
+        resp = self.http.post_form(self.token_url, payload)
         token = str(resp.get("access_token") or "").strip()
         if not token:
             raise RuntimeError(f"Amazon OAuth2 token missing in response: {resp}")

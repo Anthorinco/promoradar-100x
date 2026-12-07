@@ -70,6 +70,18 @@ class AdapterTests(unittest.TestCase):
                     "productOfferV2": {
                         "nodes": [
                             {
+                                "itemId": "000bad",
+                                "productName": "Item Quebrado Sem Preco",
+                                "priceMin": "0",
+                                "priceMax": "0",
+                                "priceDiscountRate": "0",
+                                "commissionRate": "0.10",
+                                "sales": "100",
+                                "ratingStar": "4.8",
+                                "shopName": "Loja",
+                                "productLink": "https://shopee.com.br/bad-i.1.2",
+                            },
+                            {
                                 "itemId": "987654",
                                 "productName": "Mouse Gamer Sem Fio",
                                 "priceMin": "129.90",
@@ -83,7 +95,7 @@ class AdapterTests(unittest.TestCase):
                                 "imageUrl": "https://img/mouse.jpg",
                                 "productLink": "https://shopee.com.br/mouse-i.1.987654",
                                 "offerLink": "https://shope.ee/abc123",
-                            }
+                            },
                         ]
                     }
                 }
@@ -182,6 +194,10 @@ class AdapterTests(unittest.TestCase):
         gen = adapter.build_affiliate_link("https://pt.aliexpress.com/item/1005001.html")
         self.assertEqual(gen, "https://s.click.aliexpress.com/e/newlink")
 
+        http.queue({"error_response": {"code": "InvalidSignature", "msg": "bad sign"}})
+        with self.assertRaises(RuntimeError):
+            adapter.fetch_deals(["gan"], limit_per_keyword=1)
+
     def test_amazon_creators_api_oauth2_and_lower_camel_case(self) -> None:
         cfg = AppConfig(
             amazon_client_id="cid",
@@ -226,6 +242,7 @@ class AdapterTests(unittest.TestCase):
 
         search_call_payload = http.calls[1][2]["payload"]
         search_call_headers = http.calls[1][2]["headers"]
+        self.assertEqual(http.calls[0][0], "post_form")
         self.assertEqual(search_call_headers["x-marketplace"], "www.amazon.com.br")
         self.assertIn("partnerTag", search_call_payload)
         self.assertIn("itemCount", search_call_payload)

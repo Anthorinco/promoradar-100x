@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import unittest
+from unittest.mock import patch
 
 from promoradar.config import AppConfig
 from promoradar.db.backend import SQLiteBackend
 from promoradar.db.repository import PromoRepository
 from promoradar.models import DEFAULT_TOPICS, Deal, Marketplace, PriceStats, ScoreBreakdown, ScoredDeal, TopicKey
 from promoradar.telegram.bot_runner import PromoBotRunner, parse_alert_args
-from promoradar.telegram.client import TelegramClient
+from promoradar.telegram.client import TelegramAPIError, TelegramClient
 from promoradar.telegram.formatter import TELEGRAM_CAPTION_LIMIT, format_deal_html
 
 
@@ -227,6 +229,66 @@ class TelegramAndBotTests(unittest.TestCase):
                     os.environ["SHOPEE_SUB_IDS"] = old
                 else:
                     os.environ.pop("SHOPEE_SUB_IDS", None)
+
+    def test_get_updates_http_timeout_exceeds_long_poll_wait(self) -> None:
+        timeouts: list[float] = []
+
+        class _FakeResp:
+            def read(self) -> bytes:
+                return json.dumps({"ok": True, "result": []}).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(req, timeout=20.0):
+            timeouts.append(float(timeout))
+            return _FakeResp()
+
+        tg = TelegramClient("123456:fake-token", dry_run=False, timeout=20.0)
+        with patch("promoradar.telegram.client.urlopen", side_effect=fake_urlopen):
+            res = tg.get_updates(timeout=20)
+        self.assertEqual(res, [])
+        self.assertEqual(timeouts, [30.0])
+
+    def test_auto_expire_uses_edit_message_text_for_text_only_messages(self) -> None:
+        post_id = self.repo.record_posted_deal(
+            marketplace="shopee",
+            external_id="txt1",
+            title="Monitor 24",
+            topic_key="tech",
+            chat_id="-10012345",
+            message_id=88,
+            thread_id=101,
+            price_brl=599.0,
+            score=84.0,
+            estimated_commission_brl=40.0,
+            affiliate_url="https://shope.ee/mon",
+            caption_html="🔥 <b>Monitor 24</b>",
+        )
+        for idx, uid in enumerate((301, 302, 303), start=50):
+            self.runner.handle_update(
+                {
+                    "update_id": idx,
+                    "callback_query": {
+                        "id": f"cb_{uid}",
+                        "from": {"id": uid},
+                        "data": f"vote:expired:{post_id}",
+                        "message": {
+                            "chat": {"id": -10012345},
+                            "message_id": 88,
+                            "text": "🔥 Monitor 24",
+                        },
+                    },
+                }
+            )
+        text_edits = [c for c in self.tg.sent_log if c["method"] == "editMessageText"]
+        cap_edits = [c for c in self.tg.sent_log if c["method"] == "editMessageCaption"]
+        self.assertEqual(len(cap_edits), 0)
+        self.assertEqual(len(text_edits), 1)
+        self.assertIn("OFERTA ESGOTADA", text_edits[0]["payload"]["text"])
 
 
 if __name__ == "__main__":

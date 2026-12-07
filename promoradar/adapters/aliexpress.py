@@ -98,7 +98,10 @@ class AliExpressAdapter(BaseMarketplaceAdapter):
         }
         payload.update({k: str(v) for k, v in business_params.items() if v is not None})
         payload["sign"] = build_aliexpress_signature(payload, self.config.aliexpress_app_secret)
-        return self.http.post_form(ALIEXPRESS_GATEWAY_URL, payload)
+        resp = self.http.post_form(ALIEXPRESS_GATEWAY_URL, payload)
+        if isinstance(resp, dict) and resp.get("error_response"):
+            raise RuntimeError(f"AliExpress API error: {resp['error_response']}")
+        return resp
 
     def fetch_deals(self, keywords: list[str], limit_per_keyword: int = 10) -> list[Deal]:
         if not self.is_configured():

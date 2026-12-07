@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+logger = logging.getLogger(__name__)
 
 
 class TelegramAPIError(RuntimeError):
@@ -64,11 +67,14 @@ class TelegramClient:
         if not self.bot_token:
             raise RuntimeError("TELEGRAM_BOT_TOKEN is not configured")
 
-        if method in {"sendMessage", "sendPhoto", "editMessageCaption", "editMessageReplyMarkup"}:
+        if method in {"sendMessage", "sendPhoto", "editMessageCaption", "editMessageReplyMarkup", "editMessageText"}:
             self._throttle_chat(clean_payload.get("chat_id"))
 
         url = f"https://api.telegram.org/bot{self.bot_token}/{method}"
         body_bytes = json.dumps(clean_payload, ensure_ascii=False).encode("utf-8")
+        req_timeout = self.timeout
+        if method == "getUpdates" and "timeout" in clean_payload:
+            req_timeout = max(self.timeout, float(clean_payload["timeout"]) + 10.0)
 
         attempts = 0
         while True:
@@ -79,7 +85,7 @@ class TelegramClient:
                 headers={"Content-Type": "application/json; charset=utf-8"},
             )
             try:
-                with urlopen(req, timeout=self.timeout) as resp:
+                with urlopen(req, timeout=req_timeout) as resp:
                     parsed = json.loads(resp.read().decode("utf-8"))
                 if not parsed.get("ok"):
                     raise TelegramAPIError(
@@ -239,6 +245,28 @@ class TelegramClient:
             },
         )
 
+    def edit_message_text(
+        self,
+        *,
+        chat_id: str | int,
+        message_id: int,
+        text: str,
+        parse_mode: str = "HTML",
+        reply_markup: dict[str, Any] | None = None,
+        disable_web_page_preview: bool = True,
+    ) -> Any:
+        return self.call(
+            "editMessageText",
+            {
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": text,
+                "parse_mode": parse_mode,
+                "reply_markup": reply_markup,
+                "disable_web_page_preview": disable_web_page_preview,
+            },
+        )
+
     def edit_message_reply_markup(
         self,
         *,
@@ -294,6 +322,38 @@ class TelegramClient:
                 "message_id": message_id,
                 "disable_notification": True,
             },
+        )
+
+    def delete_message(self, *, chat_id: str | int, message_id: int) -> Any:
+        return self.call("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+
+    def send_deal_post(
+        self,
+        *,
+        chat_id: str | int,
+        caption_html: str,
+        image_url: str | None = None,
+        message_thread_id: int | None = None,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Send a photo post with automatic fallback to text message if image fetch fails."""
+        if image_url:
+            try:
+                return self.send_photo(
+                    chat_id=chat_id,
+                    photo=str(image_url),
+                    caption=caption_html,
+                    message_thread_id=message_thread_id,
+                    reply_markup=reply_markup,
+                )
+            except TelegramAPIError as exc:
+                logger.warning("sendPhoto failed (%s); falling back to sendMessage", exc)
+        return self.send_message(
+            chat_id=chat_id,
+            text=caption_html,
+            message_thread_id=message_thread_id,
+            reply_markup=reply_markup,
+            disable_web_page_preview=False,
         )
 
     def set_my_commands(self, commands: list[dict[str, str]]) -> Any:

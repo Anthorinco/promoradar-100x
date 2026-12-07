@@ -289,7 +289,7 @@ class PromoRepository:
         rows = self.backend.fetchall(
             """
             SELECT * FROM post_queue
-            WHERE status IN ('pending', 'approved') AND scheduled_for <= ?
+            WHERE status = 'approved' AND scheduled_for <= ?
             ORDER BY score DESC, id ASC
             LIMIT ?
             """,
@@ -487,7 +487,7 @@ class PromoRepository:
         ) or {}
         alerts = self.backend.fetchone("SELECT COUNT(*) AS cnt FROM user_alerts WHERE active = 1") or {}
         queued = self.backend.fetchone(
-            "SELECT COUNT(*) AS cnt FROM post_queue WHERE status IN ('pending', 'approved')"
+            "SELECT COUNT(*) AS cnt FROM post_queue WHERE status = 'approved'"
         ) or {}
         by_market = self.backend.fetchall(
             """
