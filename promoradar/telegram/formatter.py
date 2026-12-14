@@ -6,7 +6,7 @@ import html
 from typing import Any
 
 from promoradar.engine.copywriter import classify_discount_tier
-from promoradar.models import ScoredDeal
+from promoradar.models import Marketplace, ScoredDeal
 
 TELEGRAM_CAPTION_LIMIT = 1024
 
@@ -48,7 +48,12 @@ def format_deal_html(
     deal = scored.deal
     bd = scored.breakdown
     badge = _select_badge(scored, expired)
-    store = escape_html(deal.marketplace.display_name)
+    store_label = (
+        deal.seller_name
+        if deal.marketplace == Marketplace.OTHER and deal.seller_name
+        else deal.marketplace.display_name
+    )
+    store = escape_html(store_label)
     safe_url = html.escape(final_url, quote=True)
 
     # Price block

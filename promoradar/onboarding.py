@@ -10,6 +10,7 @@ from typing import Any, Callable
 from promoradar.adapters.affiliate_networks import CuratedFeedAdapter
 from promoradar.adapters.aliexpress import AliExpressAdapter
 from promoradar.adapters.amazon import AmazonCreatorsAdapter
+from promoradar.adapters.public_deals import PublicDealsAdapter
 from promoradar.adapters.shopee import ShopeeAdapter
 from promoradar.config import AppConfig
 from promoradar.db.backend import create_backend
@@ -344,6 +345,7 @@ def run_doctor(
     amz_api_ok = AmazonCreatorsAdapter(config).is_configured()
     amz_tag_ok = bool(config.amazon_partner_tag)
     feeds_ok = CuratedFeedAdapter(config).is_configured() or bool(config.lomadee_channel or config.awin_publisher_id)
+    public_ok = PublicDealsAdapter(config).is_configured()
 
     checks.append(
         {
@@ -379,6 +381,14 @@ def run_doctor(
             "status": "OK" if feeds_ok else "OPTIONAL",
             "detail": "Canal/Feed configurado." if feeds_ok else "Não configurado (opcional).",
             "action": "OK" if feeds_ok else "Preencha LOMADEE_CHANNEL ou AWIN_PUBLISHER_ID + CURATED_FEEDS.",
+        }
+    )
+    checks.append(
+        {
+            "component": "Radar Público de Ofertas (Tecnoblog + Steam BR)",
+            "status": "OK" if public_ok else "OPTIONAL",
+            "detail": "Ativo (captando achados públicos reais)." if public_ok else "Desativado (use PROMORADAR_PUBLIC_DEALS=true para testar sem tokens).",
+            "action": "OK" if public_ok else "Defina PROMORADAR_PUBLIC_DEALS=true se quiser captar ofertas públicas.",
         }
     )
 

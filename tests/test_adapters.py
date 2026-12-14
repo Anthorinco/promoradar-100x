@@ -18,6 +18,7 @@ from promoradar.adapters.aliexpress import AliExpressAdapter, build_aliexpress_s
 from promoradar.adapters.amazon import AmazonCreatorsAdapter, append_amazon_tag
 from promoradar.adapters.http_client import HttpStatusError
 from promoradar.adapters.hybrid_intake import HybridIntakeService
+from promoradar.adapters.public_deals import PublicDealsAdapter
 from promoradar.adapters.shopee import ShopeeAdapter, build_shopee_auth_header
 from promoradar.config import AppConfig
 from promoradar.models import Marketplace
@@ -53,6 +54,9 @@ class FakeHttpClient:
 
     def get_text(self, url: str, *, headers=None):
         return self._pop("get_text", url, {"headers": headers or {}})
+
+    def get_json(self, url: str, *, headers=None):
+        return self._pop("get_json", url, {"headers": headers or {}})
 
 
 class AdapterTests(unittest.TestCase):
@@ -350,6 +354,78 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(deal_amz.title, "Kindle 11 Geracao")
         self.assertEqual(deal_amz.price_brl, 399.00)
         self.assertIn("tag=tag-20", deal_amz.affiliate_url or "")
+
+    def test_public_deals_adapter_parses_tecnoblog_rss_and_steam_specials(self) -> None:
+        self.assertFalse(PublicDealsAdapter(AppConfig()).is_configured())
+
+        sample_rss = """<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+          <channel>
+            <item>
+              <title>Artigo comum sem achado</title>
+              <link>https://tecnoblog.net/noticias/artigo-comum/</link>
+            </item>
+            <item>
+              <title>Chega pro Natal: Echo Spot fica mais barato no Mercado Livre</title>
+              <link>https://tecnoblog.net/achados/echo-spot-ml/</link>
+              <content:encoded><![CDATA[
+                <div class="widget-produto">
+                  <span class="logo"><img src="ml.png" alt="Mercado Livre"></span>
+                  <div class="imagem"><a href="https://tecno.click/a33"><img src="https://files.tecnoblog.net/wp-content/uploads/echo.jpg"></a></div>
+                  <div class="widget-info-container">
+                    <div class="widget-info">
+                      <a href="https://tecno.click/a33" class="title tb-block-link">Echo Spot (2024)</a>
+                      <a href="https://tecno.click/a33" class="price tb-block-link">R$ 479,00</a>
+                    </div>
+                    <div class="discount"><s>R$ 899,00</s><b>47% OFF</b></div>
+                  </div>
+                </div>
+              ]]></content:encoded>
+            </item>
+          </channel>
+        </rss>"""
+
+        sample_steam = {
+            "specials": {
+                "items": [
+                    {
+                        "id": 361420,
+                        "name": "ASTRONEER",
+                        "discounted": True,
+                        "discount_percent": 90,
+                        "original_price": 8899,
+                        "final_price": 889,
+                        "currency": "BRL",
+                        "header_image": "https://cdn.example/astroneer.jpg",
+                    }
+                ]
+            }
+        }
+
+        cfg = AppConfig(enable_public_deals=True)
+        http = FakeHttpClient()
+        http.queue((200, sample_rss))
+        http.queue(sample_steam)
+
+        adapter = PublicDealsAdapter(cfg, http=http)  # type: ignore[arg-type]
+        self.assertTrue(adapter.is_configured())
+        deals = adapter.fetch_deals([], limit_per_keyword=5)
+        self.assertEqual(len(deals), 2)
+
+        tb_deal, steam_deal = deals
+        self.assertEqual(tb_deal.marketplace, Marketplace.MERCADO_LIVRE)
+        self.assertEqual(tb_deal.title, "Echo Spot (2024)")
+        self.assertEqual(tb_deal.price_brl, 479.0)
+        self.assertEqual(tb_deal.original_price_brl, 899.0)
+        self.assertEqual(tb_deal.image_url, "https://files.tecnoblog.net/wp-content/uploads/echo.jpg")
+        self.assertEqual(tb_deal.url, "https://tecnoblog.net/achados/echo-spot-ml/")
+        self.assertNotIn("tecno.click", tb_deal.affiliate_url or "")
+
+        self.assertEqual(steam_deal.marketplace, Marketplace.OTHER)
+        self.assertEqual(steam_deal.seller_name, "Steam Brasil")
+        self.assertEqual(steam_deal.price_brl, 8.89)
+        self.assertEqual(steam_deal.original_price_brl, 88.99)
+        self.assertEqual(steam_deal.url, "https://store.steampowered.com/app/361420/")
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ from promoradar.adapters.aliexpress import AliExpressAdapter
 from promoradar.adapters.amazon import AmazonCreatorsAdapter
 from promoradar.adapters.demo import DemoCatalogAdapter, seed_demo_history
 from promoradar.adapters.hybrid_intake import HybridIntakeService
+from promoradar.adapters.public_deals import PublicDealsAdapter
 from promoradar.adapters.shopee import ShopeeAdapter
 from promoradar.config import AppConfig
 from promoradar.db.backend import create_backend
@@ -39,6 +40,7 @@ def build_adapters(config: AppConfig) -> list:
         AliExpressAdapter(config),
         AmazonCreatorsAdapter(config),
         CuratedFeedAdapter(config),
+        PublicDealsAdapter(config),
     ]
 
 

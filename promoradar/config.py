@@ -138,6 +138,7 @@ class AppConfig:
     curated_feeds: list[str] = field(default_factory=list)
 
     # Pipeline & Scoring
+    enable_public_deals: bool = False
     click_tracker_base_url: str = ""
     min_score_to_post: float = 65.0
     flash_deal_min_score: float = 85.0
@@ -183,6 +184,7 @@ class AppConfig:
             awin_publisher_id=os.getenv("AWIN_PUBLISHER_ID", "").strip(),
             awin_merchant_map=_parse_kv_map(os.getenv("AWIN_MERCHANT_MAP")),
             curated_feeds=_parse_csv_list(os.getenv("CURATED_FEEDS")),
+            enable_public_deals=_parse_bool(os.getenv("PROMORADAR_PUBLIC_DEALS"), default=False),
             click_tracker_base_url=os.getenv("CLICK_TRACKER_BASE_URL", "").strip().rstrip("/"),
             min_score_to_post=_parse_float(os.getenv("MIN_SCORE_TO_POST"), 65.0),
             flash_deal_min_score=_parse_float(os.getenv("FLASH_DEAL_MIN_SCORE"), 85.0),

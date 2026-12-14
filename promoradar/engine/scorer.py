@@ -131,6 +131,10 @@ class DealScorer:
         if deal.is_admin_curated:
             bonus_pts += 5.0
             reasons.append("Curadoria direta admin")
+        if real_drop_pct >= 45.0:
+            bonus_pts += 10.0
+        elif real_drop_pct >= 30.0:
+            bonus_pts += 5.0
         bonus_pts = min(20.0, bonus_pts)
 
         penalty_pts = recent_topic_posts * 3.0

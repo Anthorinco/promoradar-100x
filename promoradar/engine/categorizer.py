@@ -10,6 +10,8 @@ _TECH_KEYWORDS = {
     "smartwatch", "celular", "smartphone", "carregador", "gan", "usb-c", "powerbank",
     "microfone", "webcam", "roteador", "wifi", "pendrive", "hdmi", "alexa", "kindle",
     "echo", "fire tv", "tablet", "console", "controle", "xbox", "playstation",
+    "nintendo", "switch", "ps5", "steam", "jogo", "game", "galaxy", "iphone",
+    "tv", "buds", "airpods", "ipad",
 }
 
 _CASA_KEYWORDS = {
